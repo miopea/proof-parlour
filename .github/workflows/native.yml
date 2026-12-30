@@ -6,7 +6,31 @@ on:
 permissions:
   contents: read
 jobs:
+  # Tests run once: a push to main repeats nothing when a pull request already
+  # passed exactly these files. Any doubt runs everything.
+  already-tested:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      skip: ${{ steps.decide.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-already-tested.mjs
+          sparse-checkout-cone-mode: false
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-already-tested.mjs decide --workflow native.yml
   native:
+    needs: already-tested
+    # Without !cancelled(), a failed job above would skip these checks and count as a pass.
+    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -31,3 +55,9 @@ jobs:
           node review-batch-check.mjs
           node destinations-check.mjs
           PROOF_TEST_PORT=48379 npm run test:native
+      - name: Vouch for this commit
+        id: vouch
+        run: node scripts/ci-already-tested.mjs vouch
+      - name: Tested ${{ github.sha }}
+        if: steps.vouch.outputs.ok == 'true'
+        run: echo "Every check passed on ${{ github.sha }}."
