@@ -1,0 +1,10 @@
+services:
+  runner:
+    build: .
+    network_mode: none
+    init: true
+    shm_size: 512mb
+    volumes:
+      - campaign-data:/data
+volumes:
+  campaign-data: {}

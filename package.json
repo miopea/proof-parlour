@@ -1,0 +1,47 @@
+{
+  "name": "the-proof-parlour",
+  "private": true,
+  "bin": {
+    "proofparlour": "proofparlour.ts"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "test": "node --test test.ts capture.test.ts queue.test.ts editorial.test.ts routing.test.ts hosted.test.ts publication.test.ts",
+    "studio": "target/release/proofparlour studio",
+    "studio:classic": "node proof.ts studio",
+    "build:native": "cargo build --locked --release && npm ci --prefix web --ignore-scripts && npm run build --prefix web",
+    "test:native": "cargo test --locked --release && node native-check.mjs && node explore-check.mjs && node adapter-check.mjs && node capture-activity-check.mjs && node reporting-check.mjs && node publishing-check.mjs && node recovery-check.mjs && node catalog-check.mjs && node swarm-check.mjs && node marsh-check.mjs && node benchmarks/check.mjs && node sandbox-check.mjs && node install-check.mjs",
+    "package:local": "npm run build:native && node package-local.mjs",
+    "demo": "node proof.ts demo",
+    "campaign": "node campaign.ts",
+    "test:browser": "node --test browser.test.ts",
+    "test:connectors": "node --test destinations.test.mjs organization.test.mjs private-review.test.mjs && node destinations-check.mjs && node review-batch-check.mjs",
+    "test:postgres": "node postgres-test.ts",
+    "typecheck": "tsc",
+    "score": "node score.ts"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
+    "@types/yauzl": "3.4.0",
+    "fflate": "0.8.4",
+    "playwright": "1.66.1",
+    "typescript": "7.1.2"
+  },
+  "dependencies": {
+    "ipaddr.js": "2.5.0",
+    "marked": "18.4.4",
+    "parse5": "8.1.1",
+    "pdfjs-dist": "6.5.438",
+    "pg": "8.23.1",
+    "saxes": "6.0.0",
+    "web-vitals": "6.2.3",
+    "yaml": "2.9.1",
+    "yauzl": "3.4.0",
+    "zod": "4.6.7"
+  },
+  "license": "Apache-2.0"
+}

@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>The Proof Parlour · Capture a review</title>
+<style>body{width:320px;margin:20px;background:#fbf8f4;color:#281638;font:15px/1.5 system-ui}h1{font: bold 26px Georgia}textarea,button,input{box-sizing:border-box;width:100%;padding:10px;border:1px solid #d9ced5;border-radius:10px;font:inherit;margin:4px 0 12px}button{background:#832e7a;color:white;cursor:pointer}button:disabled{opacity:.4}small{display:block}</style>
+<div style="display:flex;align-items:center;gap:10px;font:italic bold 20px Georgia;color:#832e7a"><img src="assets/percy-curious-icon.svg" alt="" width="40" height="40">The Proof Parlour</div>
+<h1>Review this passage</h1><p id="status">Reading the selection…</p>
+<form autocomplete="off" spellcheck="false"><label>Page (remove private details)<input id="page" required maxlength="1000"></label>
+<label>Selected text<textarea id="quote" rows="5" maxlength="3000" required></textarea></label>
+<label>Your observation, if any<textarea id="note" rows="2" maxlength="1500"></textarea></label>
+<small>Only these fields and a random ID are saved. Remove names and account details before saving.</small>
+<button disabled>Save local review</button>
+<details id="pair" hidden><summary>Open a preview in Studio</summary>
+<p>Open the local Studio on this computer. Confirm the draft again before saving.</p>
+<button value="local">Local Studio · 127.0.0.1</button>
+</details></form>
+<details id="photo" hidden><summary>Optional local screenshot</summary>
+<p>Capture the visible tab in memory and keep only the selected lines. Check for overlays, names and private details before saving.</p>
+<button id="snap">Preview selected lines</button>
+<div id="imagePreview" hidden>
+<canvas aria-label="Selected lines after redaction" style="width:100%;height:auto;border:1px solid"></canvas>
+<label>Hide numbered lines (for example 1, 3)<input id="mask" inputmode="text"></label>
+<label><input type="checkbox" style="width:auto" id="approveImage"> I checked this image for private details.</label>
+<button disabled id="saveImage">Save separate PNG</button>
+<button id="discardImage">Discard image</button>
+</div><p id="imageStatus" role="status"></p>
+</details><script src="screenshot.js"></script><script src="capture.js"></script></html>

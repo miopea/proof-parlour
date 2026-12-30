@@ -1,0 +1,16 @@
+name: Validate offline distribution
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compose:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check isolated runner and recover the synthetic review
+        run: node distribution-check.mjs --compose

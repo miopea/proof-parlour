@@ -1,0 +1,28 @@
+name: Verify remote reviewer
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  review:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.PROOF_AGENT_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Verify review tools and access boundaries
+        env:
+          PROOF_ORIGIN: ${{ vars.PROOF_ORIGIN }}
+          PROOF_APP_AUDIENCE: ${{ vars.PROOF_APP_AUDIENCE }}
+        run: node remote-check.mjs

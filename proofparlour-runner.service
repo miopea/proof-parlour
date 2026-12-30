@@ -1,0 +1,23 @@
+[Unit]
+Description=The Proof Parlour synthetic Chromium runner
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/proof-parlour
+EnvironmentFile=%h/.config/proofparlour/hosted.env
+Environment=PROOF_KEY_FILE=%h/.config/proofparlour/runner.key
+Environment=TMPDIR=%h/proof-parlour/private/tmp
+ExecStart=/usr/local/bin/node worker.ts
+KillMode=mixed
+TimeoutStopSec=180
+Restart=on-failure
+RestartSec=30
+UMask=0077
+NoNewPrivileges=yes
+MemoryMax=1500M
+CPUQuota=150%
+TasksMax=256
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "The Proof Parlour • Capture",
+  "version": "0.2.9",
+  "icons": {
+    "16": "percy-16.png",
+    "32": "percy-32.png",
+    "48": "percy-48.png",
+    "64": "percy-64.png",
+    "128": "percy-128.png"
+  },
+  "background": {"service_worker": "handoff.js"},
+  "externally_connectable": {"matches": ["http://127.0.0.1/*"]},
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "action": {
+    "default_icon": {
+      "16": "percy-16.png",
+      "20": "percy-20.png",
+      "24": "percy-24.png",
+      "32": "percy-32.png",
+      "40": "percy-40.png",
+      "48": "percy-48.png",
+      "64": "percy-64.png"
+    },
+    "default_popup": "capture.html",
+    "default_title": "Review a selection"
+  }
+}

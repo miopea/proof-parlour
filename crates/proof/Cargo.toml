@@ -1,0 +1,18 @@
+[package]
+name = "proofparlour"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+tokio = { version="1",features=["rt-multi-thread","macros","net","time","signal"] }
+rusqlite = { version="0.41",features=["bundled","backup"] }
+serde_json = {version="1",features=["preserve_order"]}
+uuid = {version="1",features=["v4"]}
+sha2 = "0.10"
+futures-util = "0.3"
+base64 = "0.22"
+unicode-normalization = "0.1"

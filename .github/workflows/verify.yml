@@ -1,0 +1,73 @@
+name: Verify source and distribution
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Verify source
+        run: |
+          npm ci --ignore-scripts
+          npm run typecheck
+          npm test
+          node provenance.ts
+      - name: Package Studio
+        run: |
+          mkdir deploy
+          cp score.ts api-check.ts evidence.ts deploy/
+          cp hosted.ts database.ts queue.ts settings.ts routing.ts archive.ts fixtures.ts journey.ts contract.ts portraits.ts passages.ts protocol.ts review-service.ts publication.ts design.ts studio.html deploy/
+          mkdir -p deploy/extension/assets
+          cp capture-package.ts deploy/
+          mkdir -p deploy/workers
+          cp workers/browser-runtime.mjs deploy/workers/
+          cp extension/manifest.json deploy/extension/
+          node capture-package.ts
+          cp extension/assets/percy-*.svg deploy/extension/assets/
+          test "$(ls deploy/extension/assets | wc -l)" -eq 12
+          printf "export const version='%s'\n" "$GITHUB_SHA" > deploy/version.ts
+          node --input-type=module <<'JS'
+          import {readFileSync,writeFileSync} from 'node:fs'
+          const pkg=JSON.parse(readFileSync('package.json'))
+          const lock=JSON.parse(readFileSync('package-lock.json'))
+          for(const target of [pkg,lock.packages['']]){
+            delete target.devDependencies
+            delete target.bin
+            for(const name of Object.keys(target.dependencies)){
+              if(!['pg','yaml','zod','parse5','ipaddr.js'].includes(name))delete target.dependencies[name]
+            }
+          }
+          pkg.scripts={start:'node hosted.ts'}
+          writeFileSync('deploy/package.json',JSON.stringify(pkg))
+          writeFileSync('deploy/package-lock.json',JSON.stringify(lock))
+          JS
+          cd deploy
+          npm ci --omit=dev --ignore-scripts
+          node --input-type=module -e "await import('./hosted.ts'); await import('pg')"
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - name: Check synthetic proofs, extension handoff and browser boundaries
+        run: npm run test:browser
