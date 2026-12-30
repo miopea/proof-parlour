@@ -1,3 +1,4 @@
+import './workers/browser-runtime.mjs'
 import {randomUUID} from 'node:crypto'
 import {chromium} from 'playwright'
 import {z} from 'zod'

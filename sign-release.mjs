@@ -7,9 +7,15 @@ import {
   sign,
 } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readManifest } from './manage.mjs'
+import {
+  installer,
+  packageName,
+  packages,
+  sameFiles,
+} from './release-files.mjs'
 import { releaseVersion } from './release-version.mjs'
 
 const dir = process.argv[2]
@@ -22,20 +28,18 @@ const publicKey = createPublicKey(privateKey)
   .export({ format: 'der', type: 'spki' })
   .toString('base64')
 const version = releaseVersion()
-// install.sh downloads the files of its own release, never those of a newer one.
 const releases = process.env.PROOF_RELEASES || ''
-if (releases && !/^https:\/\/[\w./-]+$/.test(releases))
-  throw Error('Check PROOF_RELEASES')
-const download = releases && `${releases}/v${version}`
 if (existsSync(join(dir, 'release-manifest.json')))
   throw Error('This folder is already signed. Releases are never changed.')
+
+sameFiles(readdirSync(dir), packages(version))
 
 const digest = (b) => createHash('sha256').update(b).digest('hex')
 const lines = [],
   commits = new Set(),
   sums = []
 for (const arch of ['x64', 'arm64']) {
-  const name = `proofparlour-${version}-linux-${arch}.tar.gz`
+  const name = packageName(version, arch)
   const body = readFileSync(join(dir, name))
   const read = (file) =>
     execFileSync('tar', ['-xzOf', join(dir, name), 'proofparlour/' + file], {
@@ -62,18 +66,10 @@ const manifest = Buffer.from(
 )
 const signature = sign(null, manifest, privateKey)
 readManifest(manifest, signature, publicKey)
-const installer = readFileSync(
-  new URL('installer/install.sh', import.meta.url),
-  'utf8',
-)
-  .replaceAll('@VERSION@', version)
-  .replace('@PUBLIC_KEY@', publicKey)
-  .replace('@DOWNLOAD@', download)
-if (installer.includes("='@")) throw Error('Check installer/install.sh')
 for (const [name, body] of [
   ['release-manifest.json', manifest],
   ['release-manifest.json.sig', signature],
-  ['install.sh', installer],
+  ['install.sh', installer(version, publicKey, releases)],
 ]) {
   writeFileSync(join(dir, name), body, { flag: 'wx' })
   sums.push([digest(body), name])

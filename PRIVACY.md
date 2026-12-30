@@ -1,6 +1,6 @@
 # Capture and review privacy
 
-This engineering review covers Capture 0.2.7, the embedded toolbar, the guest feedback page and Studio. Tests use synthetic content. This is an internal test release. Public distribution and a real-device review are pending.
+This engineering review covers Capture 0.2.7, the embedded toolbar, the guest feedback page and Studio. Tests use synthetic content. This is a preview. A review on real phones and tablets is pending.
 
 ## What crosses each boundary
 

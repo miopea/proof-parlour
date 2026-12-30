@@ -126,10 +126,14 @@ export async function fetchVerified(source, target, { sha256, size }) {
     throw e
   }
 }
-// Playwright unpacks its own browsers. It gets them from here, after the check, not from the network.
+// Playwright unpacks Chromium, and gets it from here after the check, not from the network.
+// Firefox and WebKit are optional. Playwright downloads those itself, over HTTPS, without our checksum.
 export async function installBrowsers(dir, engines) {
+  // A mirror set in the environment would replace the checked download.
   const env = {
-    ...process.env,
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(([k]) => !k.startsWith('PLAYWRIGHT_')),
+    ),
     PLAYWRIGHT_BROWSERS_PATH: join(dirname(dir), 'browsers'),
     // Playwright would remove the browser that the earlier release still needs.
     PLAYWRIGHT_SKIP_BROWSER_GC: '1',
@@ -220,7 +224,8 @@ function missingLibraries(dir) {
   const chrome = readdirSync(home)
     .map((n) => join(home, n, 'chrome'))
     .find((f) => existsSync(f))
-  if (!chrome) throw Error('The browser is incomplete. Run the installer again.')
+  if (!chrome)
+    throw Error('The browser is incomplete. Run the installer again.')
   const out = spawnSync('ldd', [chrome], { encoding: 'utf8' }).stdout || ''
   return [...out.matchAll(/^\s*(\S+) => not found/gm)].map((m) => m[1])
 }
@@ -245,9 +250,13 @@ function systemLibraries(dir, yes) {
       'Nothing was changed on your system. Run the two commands above, then run the installer again.',
     )
   for (const s of steps)
-    execFileSync('/bin/sh', ['-c', s], { stdio: ['inherit', 'inherit', 'inherit'] })
+    execFileSync('/bin/sh', ['-c', s], {
+      stdio: ['inherit', 'inherit', 'inherit'],
+    })
   if (missingLibraries(dir).length)
-    throw Error('Some browser libraries are still missing: ' + missingLibraries(dir))
+    throw Error(
+      'Some browser libraries are still missing: ' + missingLibraries(dir),
+    )
 }
 function layout(prefix) {
   const base = join(prefix, 'share/proofparlour')
@@ -302,7 +311,7 @@ function lock(at) {
 function running(at) {
   // The command that started this one is not Studio.
   const mine = new Set()
-  for (let pid = process.pid; pid > 1; ) {
+  for (let pid = process.pid; pid > 1;) {
     mine.add(pid)
     const stat = readFileSync('/proc/' + pid + '/stat', 'utf8')
     pid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1])
@@ -384,6 +393,10 @@ function refreshGuides(at, dir) {
   }
 }
 const mark = ['# >>> proofparlour >>>', '# <<< proofparlour <<<']
+// The exact lines for this copy, so that another copy's lines are never touched.
+const pathLine = (at) =>
+  "export PATH='" + dirname(at.bin).replaceAll("'", "'\\''") + '\':"$PATH"'
+const pathBlock = (at) => ['', mark[0], pathLine(at), mark[1], ''].join('\n')
 function addPath(at, allowed) {
   const dir = dirname(at.bin)
   if ((process.env.PATH || '').split(':').includes(dir)) return
@@ -391,29 +404,30 @@ function addPath(at, allowed) {
     homedir(),
     basename(process.env.SHELL || '') === 'zsh' ? '.zshrc' : '.bashrc',
   )
-  const quoted = "'" + dir.replaceAll("'", "'\\''") + "'"
-  const line = 'export PATH=' + quoted + ':"$PATH"'
-  if (allowed && !(existsSync(rc) && readFileSync(rc, 'utf8').includes(mark[0]))) {
-    writeFileSync(rc, ['', mark[0], line, mark[1], ''].join('\n'), {
-      flag: 'a',
-    })
+  if (
+    allowed &&
+    !(existsSync(rc) && readFileSync(rc, 'utf8').includes(pathBlock(at)))
+  ) {
+    writeFileSync(rc, pathBlock(at), { flag: 'a' })
     say('Added ' + dir + ' to your PATH in ' + rc + '.')
   }
-  say('Open a new terminal to use the command, or run this once here:\n  ' + line)
+  say(
+    'Open a new terminal to use the command, or run this once here:\n  ' +
+      pathLine(at),
+  )
 }
-function removePath() {
+function removePath(at) {
   for (const name of ['.bashrc', '.zshrc']) {
     const rc = join(homedir(), name)
     if (!existsSync(rc)) continue
     const text = readFileSync(rc, 'utf8')
-    const from = text.indexOf('\n' + mark[0]),
-      to = text.indexOf(mark[1])
-    if (from < 0 || to < from) continue
+    const from = text.indexOf(pathBlock(at))
+    if (from < 0) continue
     const next = rc + '.proofparlour-next'
     cpSync(realpathSync(rc), next)
     writeFileSync(
       next,
-      text.slice(0, from) + text.slice(to + mark[1].length + 1),
+      text.slice(0, from) + text.slice(from + pathBlock(at).length),
     )
     renameSync(next, realpathSync(rc))
   }
@@ -444,11 +458,26 @@ async function install(flags) {
   const info = release(root)
   if (!info) throw Error('Use the released package.')
   const staging = basename(dirname(root))
-  const at = layout(flags.prefix || join(homedir(), '.local'))
+  const prefix = flags.prefix || join(homedir(), '.local')
+  if (realpathSync(layout(prefix).base) !== layout(prefix).base)
+    throw Error(
+      'The installation folder is reached through a link: ' +
+        layout(prefix).base +
+        '. Give the real folder with PROOF_PREFIX=/full/path.',
+    )
+  const at = layout(prefix)
   if (dirname(dirname(root)) !== at.base || !/^\.staging-/.test(staging))
     throw Error('Start with install.sh.')
-  if (info.arch !== process.arch) throw Error('This package is for ' + info.arch)
+  if (info.arch !== process.arch)
+    throw Error('This package is for ' + info.arch)
   const prior = assertOwned(at)
+  const before = prior && release(join(at.base, prior)).version
+  if (prior && compareVersions(info.version, before) < 0)
+    throw Error(
+      'The newer version ' +
+        before +
+        ' is installed. Use proofparlour rollback to go back to an earlier one.',
+    )
   const unlock = lock(at)
   const name =
     'release-' + info.version + '-' + staging.slice('.staging-'.length)
@@ -469,7 +498,8 @@ async function install(flags) {
       })
     run('doctor')
     say('The browser works.')
-    if (process.env.PROOF_TEST_FAIL === 'before-switch') throw Error('Test stop')
+    if (process.env.PROOF_TEST_FAIL === 'before-switch')
+      throw Error('Test stop')
     if (prior) {
       assertStopped(at)
       const saved = backup(at, release(join(at.base, prior)).version)
@@ -481,7 +511,8 @@ async function install(flags) {
       point(at.bin, join(at.current, 'proofparlour'))
       if (!projects(at).includes('default')) run('setup')
       refreshGuides(at, dir)
-      if (process.env.PROOF_TEST_FAIL === 'after-switch') throw Error('Test stop')
+      if (process.env.PROOF_TEST_FAIL === 'after-switch')
+        throw Error('Test stop')
     } catch (e) {
       // Put the earlier release back. The projects were not changed by the switch.
       if (prior) {
@@ -494,7 +525,7 @@ async function install(flags) {
       active = false
       throw e
     }
-    const same = prior && release(join(at.base, prior)).version === info.version
+    const same = before === info.version
     const previous = same ? state(at).previous : prior
     writeFileSync(at.state, JSON.stringify({ previous: previous || '' }), {
       mode: 0o600,
@@ -546,7 +577,10 @@ async function update(flags) {
   if (order === 0) return say('Up to date: ' + now.version)
   if (order < 0)
     throw Error(
-      m.version + ' is older than ' + now.version + '. Use proofparlour rollback to go back.',
+      m.version +
+        ' is older than ' +
+        now.version +
+        '. Use proofparlour rollback to go back.',
     )
   if (flags.check)
     return say(m.version + ' is available. You have ' + now.version + '.')
@@ -558,7 +592,9 @@ async function update(flags) {
     say('Downloading ' + m.version)
     const archive = join(stage, 'package.tar.gz')
     await fetchVerified(
-      web ? new URL(file.name, from.replace(/\/?$/, '/')).href : join(from, file.name),
+      web
+        ? new URL(file.name, from.replace(/\/?$/, '/')).href
+        : join(from, file.name),
       archive,
       file,
     )
@@ -573,7 +609,9 @@ async function update(flags) {
       { stdio: 'inherit' },
     )
     if (done.status !== 0)
-      throw Error('The update did not finish. You still have ' + now.version + '.')
+      throw Error(
+        'The update did not finish. You still have ' + now.version + '.',
+      )
   } finally {
     rmSync(stage, { recursive: true, force: true })
   }
@@ -586,7 +624,13 @@ function rollback(flags) {
     throw Error('There is no earlier release to go back to.')
   assertStopped(at)
   const [now, then] = [release(root).version, release(target).version]
-  say('Going back from ' + now + ' to ' + then + '. Your projects stay as they are.')
+  say(
+    'Going back from ' +
+      now +
+      ' to ' +
+      then +
+      '. Your projects stay as they are.',
+  )
   if (!ask('Continue?', flags.yes)) throw Error('Nothing was changed.')
   const unlock = lock(at)
   try {
@@ -614,7 +658,7 @@ function uninstall(flags) {
   prune(at, [])
   rmSync(join(at.base, 'browsers'), { recursive: true, force: true })
   rmSync(at.state, { force: true })
-  removePath()
+  removePath(at)
   unlock()
   say('Removed. Your work is still in ' + join(at.base, 'projects'))
 }
@@ -636,7 +680,10 @@ function parse(args) {
   if (flags.prefix) flags.prefix = resolve(flags.prefix)
   return flags
 }
-if (process.argv[1] && realpathSync(process.argv[1]) === join(root, 'manage.mjs')) {
+if (
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === join(root, 'manage.mjs')
+) {
   process.umask(0o077)
   const actions = { install, update, rollback, uninstall }
   const [action, ...rest] = process.argv.slice(2)

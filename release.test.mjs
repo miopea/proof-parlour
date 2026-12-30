@@ -12,7 +12,9 @@ import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { compareVersions, fetchVerified, readManifest } from './manage.mjs'
+import { installer, packageName, releaseFiles } from './release-files.mjs'
 import { releaseVersion } from './release-version.mjs'
+import { files } from './package-files.mjs'
 
 test('versions sort with test versions before the finished one', () => {
   const sorted = ['0.9.0', '0.10.0-rc.2', '0.10.0-rc.10', '0.10.0', '1.0.0']
@@ -100,4 +102,71 @@ test('the README installs the version being released', () => {
   assert.ok(readme.includes(address), address)
   for (const [, named] of readme.matchAll(/(\d+\.\d+\.\d+-rc\.\d+)/g))
     assert.equal(named, version)
+})
+test('every packaged file finds the installed browser', () => {
+  for (const file of files.filter((f) => /\.(ts|mjs)$/.test(f))) {
+    const text = readFileSync(file, 'utf8')
+    const loads = text.search(/^import (?!type).* from 'playwright'/m)
+    if (loads < 0) continue
+    const path = text.search(/^import .*browser-runtime\.mjs'/m)
+    assert.ok(
+      path >= 0 && path < loads,
+      file + ' must import browser-runtime.mjs before playwright',
+    )
+  }
+})
+test('a release is published only with exactly the signed files', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pp-check-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const version = releaseVersion(),
+    commit = 'c'.repeat(40),
+    address = 'https://example.org/releases'
+  const digest = (b) => createHash('sha256').update(b).digest('hex')
+  const put = (name, body) => writeFileSync(join(dir, name), body)
+  const sums = () =>
+    put(
+      'SHA256SUMS',
+      releaseFiles(version)
+        .filter((n) => n !== 'SHA256SUMS')
+        .map((n) => digest(readFileSync(join(dir, n))) + '  ' + n + '\n')
+        .join(''),
+    )
+  const write = () => {
+    const list = {}
+    for (const arch of ['x64', 'arm64']) {
+      const name = packageName(version, arch)
+      put(name, arch)
+      list['linux-' + arch] = { name, sha256: digest(arch), size: arch.length }
+    }
+    const body = Buffer.from(
+      JSON.stringify({ format: 1, version, commit, files: list }),
+    )
+    put('release-manifest.json', body)
+    put('release-manifest.json.sig', sign(null, body, keys.privateKey))
+    put('install.sh', installer(version, publicKey, address))
+    sums()
+  }
+  const check = (at = commit) =>
+    spawnSync(process.execPath, ['check-release.mjs', dir, at], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PROOF_RELEASE_KEY: publicKey,
+        PROOF_RELEASES: address,
+      },
+    })
+  write()
+  assert.equal(check().status, 0, check().stderr)
+  assert.match(check('d'.repeat(40)).stderr, /another version or commit/)
+  put('install-arm64.sh', 'extra')
+  assert.match(check().stderr, /Unexpected or missing/)
+  rmSync(join(dir, 'install-arm64.sh'))
+  // Checksums written again after a change do not help.
+  put('install.sh', readFileSync(join(dir, 'install.sh')) + '\n# changed\n')
+  sums()
+  assert.match(check().stderr, /install\.sh is not/)
+  write()
+  put(packageName(version, 'x64'), 'x65')
+  sums()
+  assert.match(check().stderr, /Not the signed package/)
 })

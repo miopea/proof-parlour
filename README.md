@@ -12,12 +12,12 @@ Plan a proof with your coding agent, watch it in Studio and compare the evidence
 
 ## Install
 
-> **0.4.0-rc.4 is a test version.** Please try it and [tell us how the installation went](https://github.com/miopea/proof-parlour/issues/new?template=installation.yml). If it is not on the [releases page](https://github.com/miopea/proof-parlour/releases) yet, the command below has nothing to download. [Build from source](CONTRIBUTING.md#build-from-source) instead.
+> **0.4.0-rc.5 is a test version.** Please try it and [tell us how the installation went](https://github.com/miopea/proof-parlour/issues/new?template=installation.yml). If it is not on the [releases page](https://github.com/miopea/proof-parlour/releases) yet, the command below has nothing to download. [Build from source](CONTRIBUTING.md#build-from-source) instead.
 
 On Ubuntu 24.04, or Ubuntu 24.04 under WSL 2, run this in a terminal:
 
 ```sh
-curl -fLO https://github.com/miopea/proof-parlour/releases/download/v0.4.0-rc.4/install.sh && sh install.sh
+curl -fLO https://github.com/miopea/proof-parlour/releases/download/v0.4.0-rc.5/install.sh && sh install.sh
 ```
 
 Then start Studio:
@@ -49,6 +49,8 @@ From one release, download these files into an empty folder: `install.sh`, `rele
 sha256sum -c --ignore-missing SHA256SUMS
 sh install.sh --from .
 ```
+
+`install.sh` carries the key that later files are checked with, so download it only from this repository's releases page. The signature cannot protect you if that page itself is replaced.
 
 Every file you downloaded must say `OK`. The installer then checks the signature on the manifest and compares the package with it. It stops before running anything from the package if either one differs. The browser still comes from Playwright's download site and is checked against a checksum inside the package.
 
@@ -136,6 +138,8 @@ Open **Review** for a completed local assignment. Filter findings, select the re
 | Issue Reporting, optional | GitHub Issues, an HTTPS receiver or your own adapter | Selected reports after confirmation |
 | Task Management, optional | Swarm, or Jira by manual handoff | Selected tasks after confirmation |
 
+**Proof only sites you trust.** The browser that opens them runs without Chromium's own sandbox, so a hostile page that breaks out of the browser could reach the files of your account.
+
 Local Studio listens only on your computer and has no login. Keep it private. Both kinds of connection are off until you set them up. Each project has its own switches in Settings. See [Reporting destinations](INTEGRATIONS.md).
 
 ## Update or remove
@@ -144,7 +148,7 @@ Stop Studio first.
 
 | Command | What it does |
 | --- | --- |
-| `proofparlour update` | Installs the newest finished release after the same checks. Add `--check` to only look. It never moves you to a test version |
+| `proofparlour update` | Installs the newest finished release after the same checks. Add `--check` to only look. It never moves you to a test version. To go from one test version to the next, run the new install command from this page |
 | `proofparlour rollback` | Returns to the release you had before |
 | `proofparlour doctor` | Checks that the browser works |
 | `proofparlour uninstall` | Removes the program, its browser and the `PATH` line. It keeps your projects, evidence and settings |

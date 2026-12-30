@@ -25,6 +25,8 @@ if (!machine || !given || !target)
 const [program, out] = [resolve(given), resolve(target)]
 const { files, stageFiles } = await import('./package-files.mjs')
 const { releaseVersion } = await import('./release-version.mjs')
+const { packageName } = await import('./release-files.mjs')
+const { compiledLicenses } = await import('./release-licenses.mjs')
 if (
   createPublicKey({
     key: Buffer.from(key, 'base64'),
@@ -141,6 +143,7 @@ try {
     throw Error('Check installer/ubuntu-24.04.json')
 
   writeFileSync(join(root, 'version.ts'), `export const version='${version}'\n`)
+  writeFileSync(join(root, 'THIRD-PARTY-LICENSES.txt'), compiledLicenses(arch))
   writeFileSync(join(root, 'runtime-files.json'), JSON.stringify(files))
   writeFileSync(join(root, 'release-key.txt'), key + '\n')
   writeFileSync(
@@ -151,7 +154,7 @@ try {
       2,
     ) + '\n',
   )
-  const archive = `proofparlour-${version}-linux-${arch}.tar.gz`
+  const archive = packageName(version, arch)
   const tar = join(stage, 'package.tar')
   execFileSync('tar', [
     '--sort=name',

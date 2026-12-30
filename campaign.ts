@@ -1,3 +1,4 @@
+import './workers/browser-runtime.mjs'
 import {chromium} from 'playwright'
 import {createHash,randomUUID} from 'node:crypto'
 import {readFileSync} from 'node:fs'

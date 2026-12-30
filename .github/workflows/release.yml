@@ -62,6 +62,7 @@ jobs:
       - name: Sign
         env:
           PROOF_SIGNING_KEY: ${{ secrets.PROOF_SIGNING_KEY }}
+          PROOF_RELEASE_KEY: ${{ vars.PROOF_RELEASE_KEY }}
           PROOF_RELEASES: https://github.com/${{ github.repository }}/releases/download
         run: |
           umask 077
@@ -69,6 +70,7 @@ jobs:
           printf '%s\n' "$PROOF_SIGNING_KEY" >"$RUNNER_TEMP/key"
           unset PROOF_SIGNING_KEY
           PROOF_SIGNING_KEY_FILE="$RUNNER_TEMP/key" node sign-release.mjs "$RUNNER_TEMP/release"
+          node check-release.mjs "$RUNNER_TEMP/release" "$GITHUB_SHA"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: signed-release
@@ -82,6 +84,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: signed-release
@@ -90,6 +95,9 @@ jobs:
         run: |
           sh release/install.sh --from release --yes --no-path
           "$HOME/.local/bin/proofparlour" doctor
+          # As a new user: no browser and no settings from anywhere else.
+          test ! -e "$HOME/.cache/ms-playwright"
+          "$HOME/.local/share/proofparlour/current/runtime/bin/node" sample-check.mjs "$HOME/.local/bin/proofparlour"
           "$HOME/.local/bin/proofparlour" update --from "$PWD/release" --prerelease --yes
           "$HOME/.local/bin/proofparlour" uninstall --yes
   draft:
@@ -99,21 +107,29 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: signed-release
           path: release
+      - name: Check the signature and every file
+        env:
+          PROOF_RELEASE_KEY: ${{ vars.PROOF_RELEASE_KEY }}
+          PROOF_RELEASES: https://github.com/${{ github.repository }}/releases/download
+        run: node check-release.mjs release "$GITHUB_SHA"
       - name: Prepare a draft that only the owner can publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd release && sha256sum -c --strict SHA256SUMS)
           version=$(jq -r .version release/release-manifest.json)
-          commit=$(jq -r .commit release/release-manifest.json)
-          [ "$commit" = "$GITHUB_SHA" ]
           case $version in
             *-*) kind=--prerelease; notes="A test version. Install it with the command in the README, then tell us how it went with the installation report form." ;;
             *) kind=--latest; notes="Install with the command in the README." ;;
           esac
-          gh release create "v$version" release/* --repo "$GITHUB_REPOSITORY" --target "$commit" \
+          gh release create "v$version" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --draft "$kind" --title "The Proof Parlour $version" --notes "$notes"

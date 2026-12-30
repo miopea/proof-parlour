@@ -1,3 +1,4 @@
+import './browser-runtime.mjs'
 import { readFileSync } from 'node:fs'
 import { reportSchema } from '../archive.ts'
 import { run } from '../campaign.ts'
