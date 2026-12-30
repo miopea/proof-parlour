@@ -150,7 +150,13 @@ For every protected journey, verify the intended account, role and workspace wit
 
 ### Keep one assignment visible
 
-Ask separately where to review drafts and where they may eventually be sent. Default to local review. For configured GitHub Issues or HTTP delivery use local findings and explicit project and assignment authorization.
+Ask separately where to review drafts and where they may eventually be sent. Default to local review. For configured GitHub Issues or HTTP delivery use local findings and explicit project and assignment authorization. Explain that choosing a destination prepares drafts and never submits them. If undecided, keep the destination local and explain how to change it later in Review for a configured site. Respect explicit local-only instructions. Never change a destination on the operator's behalf without explicit permission. Approval to proof is not approval to send.
+
+After approval and before browsing, use the GUIDE.md section "Review findings and track one proof". Run ./parlour explore reporting with JSON on stdin in the reporting workspace. Open one assignment for the whole proof. On open include proofMode (fresh, regression or opportunity), the approved interview scope, the destination, and personas for required managed sessions (for example ["member","nonmember"]). The mode field controls delivery only. Do not substitute an independent import for a required signed-in pass.
+
+Pass the assignment UUID as the last argument of ./parlour explore start SCOPE DIGEST ASSIGNMENT and as assignment in each new import JSON. This attaches even a failed start. Give the operator its ID, workspace and Studio link. Check the main Studio status for a read-only monitor before starting any second Studio. Never share projects with additional viewers without approval.
+
+Attach each new investigation or imported batch immediately with progress and verify it in Proofs. Update the note at each milestone and while waiting. Never equate a completed import with a completed proof. Finish the assignment, or mark it limited or cancelled, only after all work ends. If interrupted, resume the same open assignment.
 
 ### Resume outstanding checks
 
