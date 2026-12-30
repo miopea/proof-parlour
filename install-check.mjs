@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   rmSync,
   readFileSync,
+  readdirSync,
   existsSync,
   writeFileSync,
 } from 'node:fs'
@@ -29,6 +30,24 @@ try {
   run('tar', ['-xzf', archive])
   assert.ok(!existsSync(join(temp, 'proofparlour/private')))
   install()
+  // The guides send agents to worker files that no code imports. Each must be installed.
+  const installed = join(prefix, 'share/proofparlour/current')
+  const named = new Set(
+    readdirSync(installed, { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.md') && !f.startsWith('node_modules'))
+      .flatMap(
+        (f) =>
+          readFileSync(join(installed, f), 'utf8').match(
+            /\bworkers\/[\w-]+\.\w+/g,
+          ) ?? [],
+      ),
+  )
+  assert.ok(named.has('workers/protected-review.mjs'))
+  assert.deepEqual(
+    [...named].filter((f) => !existsSync(join(installed, f))),
+    [],
+    'The guides name files that the package leaves out. Add them to package-local.mjs.',
+  )
   const { workspace, runtime } = cli('status')
   assert.equal(runtime, 'rust')
   const readiness = () =>
@@ -212,7 +231,7 @@ try {
   cli('monitor-project', 'unlisted', 'off')
   assert.equal((await fetch(address + '/monitor/unlisted')).ok, false)
   assert.throws(() => cli('monitor-project', '../sibling', 'on'))
-  await page.goto(address+'/#campaigns')
+  await page.goto(address + '/#campaigns')
   const selector = page.getByRole('combobox', {
     name: 'Workspace',
     exact: true,
@@ -222,7 +241,7 @@ try {
     .waitFor({ timeout: 5000 })
   cli('--project', 'second', 'explore', trial.id, 'close')
   await selector.selectOption('second')
-  await page.getByRole('link',{name:'Proofs',exact:true}).click()
+  await page.getByRole('link', { name: 'Proofs', exact: true }).click()
   await page
     .getByText('Checking the trail.', { exact: true })
     .waitFor({ timeout: 5000 })
