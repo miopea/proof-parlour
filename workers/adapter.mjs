@@ -21,6 +21,13 @@ async function call() {
       data.request,
       'studio',
     )
+  if (path === '/integrations') {
+    const { integrations, shown } = await import('./integration-status.mjs')
+    const home = process.env.PROOF_DB
+    if (data.storage !== undefined && !shown(home).includes(data.storage))
+      throw Error('Select a monitored project')
+    return integrations(home, data)
+  }
   if (path === '/reporting') {
     const { DatabaseSync } = await import('node:sqlite')
     const { sites, connection, publicationReader } =
@@ -61,6 +68,8 @@ async function call() {
       const { monitored } = await import('./connections.mjs')
       localProfile(home, process.env.PROOF_LOCAL_PROJECT, monitored)
     }
+    const { useNames } = await import('./integrations.mjs')
+    useNames(process.env.PROOF_DB)
     const localDb = new DatabaseSync(process.env.PROOF_DB)
     try {
       const result = (await import('./reporting.mjs')).reporting(
@@ -71,7 +80,7 @@ async function call() {
       if (action === 'catalog') {
         const { monitored } = await import('./connections.mjs')
         const { configuredTargets } = await import('./swarm.mjs')
-        const { TEXT_LIMIT, TOOL, TOOL_NAME } = await import('./policy.mjs')
+        const { DEFAULT_NAME, TEXT_LIMIT, TOOL } = await import('./policy.mjs')
         let swarmTargets
         try {
           swarmTargets = configuredTargets(
@@ -86,14 +95,15 @@ async function call() {
         const { connectionStatus } = await import('./destinations.mjs')
         const { join, dirname } = await import('node:path')
         const ticketProviders = {}
-        for (const key of [
-          process.env.PROOF_LOCAL_PROJECT,
-          ...monitored(home),
-        ]) {
-          if (!key || !/^[a-zA-Z0-9_-]+$/.test(key)) continue
+        const { shown, statusOf } = await import('./integration-status.mjs')
+        const keys = shown(home).filter((key) => /^[a-zA-Z0-9_-]+$/.test(key))
+        for (const key of keys) {
           const state = connectionStatus(join(dirname(dirname(home)), key))
           if (state) ticketProviders[key] = state
         }
+        const integrations = Object.fromEntries(
+          keys.map((key) => [key, statusOf(home, key)]),
+        )
         const staffSites = {}
         let staffError = false
         try {
@@ -111,8 +121,13 @@ async function call() {
         }
         return {
           ...result,
-          reportingTool: { key: TOOL, name: TOOL_NAME, textLimit: TEXT_LIMIT },
+          reportingTool: {
+            key: TOOL,
+            name: DEFAULT_NAME,
+            textLimit: TEXT_LIMIT,
+          },
           ticketProviders,
+          integrations,
           staffSites,
           staffError,
           connections: Object.keys(staffSites),

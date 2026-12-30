@@ -168,9 +168,16 @@ function load(database) {
 // Read once for each command. A missing settings file keeps the name and key from the lock.
 const loaded = load(process.env.PROOF_DB)
 export const TEXT_LIMIT = loaded.settings?.reportingTool.textLimit ?? 500
-export const { key: TOOL, name: TOOL_NAME } = loaded.tool ?? {
+const installed = loaded.tool ?? {
   key: 'team-reports',
-  name: 'Team Reports',
+  name: 'Issue Reporting',
+}
+export const TOOL = installed.key
+export const DEFAULT_NAME = installed.name
+// The name shown for one workspace. nameTool changes it when that workspace has its own.
+export let TOOL_NAME = DEFAULT_NAME
+export const nameTool = (name) => {
+  TOOL_NAME = name || DEFAULT_NAME
 }
 const under = (route, p) =>
   p === '/' || route === p || route.startsWith(p + '/')

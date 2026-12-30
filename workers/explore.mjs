@@ -12,6 +12,7 @@ import { connect, createServer } from 'node:net'
 import { once } from 'node:events'
 import { brief } from './marsh.mjs'
 import { deliver } from './staff.mjs'
+import { requireEnabled, useNames } from './integrations.mjs'
 import { problem } from './problem.mjs'
 
 process.umask(0o077)
@@ -264,6 +265,7 @@ async function preview(file) {
     policy(dbPath).allows(scope.site.origin, scope.destination),
     'This destination is unavailable for the site',
   )
+  requireEnabled(dbPath, scope.destination)
   check(
     !scope.site.origin.startsWith('http:') ||
       (scope.persona !== 'visitor' && scope.destination === 'local'),
@@ -718,6 +720,7 @@ function importEvidence() {
 }
 
 async function main([op, id, ...args]) {
+  useNames(dbPath)
   if (op === 'reporting' || ['deliver', 'handoff'].includes(id)) {
     const { localProfile } = await import('./staff-profiles.mjs')
     const { monitored } = await import('./connections.mjs')
@@ -727,12 +730,31 @@ async function main([op, id, ...args]) {
     return (await import('./link-check.mjs')).checkLinks(op, stdin())
   if (op === 'organization')
     return organization(dbPath, [id, ...args].filter(Boolean))
+  if (op === 'integrations')
+    return (await import('./integration-status.mjs')).integrations(
+      dbPath,
+      stdin(),
+    )
   if (op === 'destinations')
     return (await import('./destinations.mjs')).destinations(dbPath, stdin())
   if (op === 'swarm')
     return (await import('./swarm.mjs')).swarm(dbPath, stdin(), 'cli')
-  if (op === 'reporting')
-    return (await import('./reporting.mjs')).reporting(db, stdin(), 'cli')
+  if (op === 'reporting') {
+    const input = stdin()
+    const { reporting } = await import('./reporting.mjs')
+    if (input?.action !== 'project-link') return reporting(db, input, 'cli')
+    const project = reporting(db, { action: 'catalog' }, 'cli').projects.find(
+      (p) => p.id === input.id,
+    )
+    // Copied first, so the new workspace is never linked with looser settings.
+    if (project?.sources.length)
+      (await import('./integration-status.mjs')).inheritLinked(
+        dbPath,
+        project.sources[0].key,
+        input.source,
+      )
+    return reporting(db, input, 'cli')
+  }
   if (op === 'import') return importEvidence()
   if (op === 'preview') return preview(id)
   if (op === 'start') {

@@ -17,7 +17,7 @@ Reference for people who already have Proof Parlour running. New here? Start wit
 [Connecting an agent](#which-agent-connection-should-i-use) ·
 [Driving one site](#drive-a-single-site-session) ·
 [Signed-in browser sessions](#approved-signed-in-browser-sessions) ·
-[Team Reports](#report-through-team-reports) ·
+[Issue Reporting](#report-through-issue-reporting) ·
 [Swarm](#shared-swarm-reporting) ·
 [Verifying fixes](#verify-deployed-fixes)
 
@@ -30,7 +30,9 @@ Reference for people who already have Proof Parlour running. New here? Start wit
 
 ## Installation details
 
-The installer uses locked npm dependencies and sets up Chromium and the interview skill in your default workspace. It can download dependencies and browsers. If your Linux image lacks browser libraries, an administrator can install them with `npx playwright install-deps chromium` from the installed runtime directory. No Docker, database server or cloud account is needed.
+A release package brings its own Node.js and locked dependencies. The installer adds Chromium, checks it, and puts the interview skill in your default workspace. If your system lacks browser libraries, it shows the two administrator commands and asks before running them. No Docker, database server or cloud account is needed.
+
+If an agent needs to run its own Playwright script with an installed release, the matching runtime is `~/.local/share/proofparlour/current/runtime/bin/node`. Set `PLAYWRIGHT_BROWSERS_PATH` to `~/.local/share/proofparlour/browsers`, and import Playwright from `~/.local/share/proofparlour/current/node_modules/playwright/index.mjs`.
 
 Start your CLI agent in the **Proof Parlour repository**. In Swarm, open the Proof Parlour worker. Use that same worker for every site. If you installed the package without cloning the repository, use one installed Proof Parlour workspace as your starting folder.
 
@@ -40,7 +42,9 @@ The interview resolves the website, environment and optional source repository. 
 
 For a separate project, run `proofparlour --project catalogue setup`, then include `--project catalogue` before each command. Run one Studio at a time on port 4377. Each project has its own SQLite file, skills and private files under `~/.local/share/proofparlour/projects/`. File arguments are relative to the invoking terminal. Keep the workspace private. Local Studio has no login. Use a trusted single-user machine or isolated environment. Never publish the loopback server through public DNS or a proxy without access controls. For a remote worker, forward port 4377 over SSH.
 
-To upgrade, stop Studio, back up the project directory, and run the new verified installer. It switches the runtime link and keeps project data outside the release. Rerun setup for named projects to refresh managed skills. The previous runtime stays available on disk. Use the same absolute `PROOF_PREFIX` when installing or updating a nondefault prefix.
+To upgrade a release, stop Studio and run `proofparlour update`. It checks the new package, tests its browser, backs up every project database to `~/.local/share/proofparlour/backups` and refreshes the managed skills. The two latest releases and three latest backups are kept. `proofparlour rollback` returns to the earlier release and leaves your projects as they are. `proofparlour uninstall` removes the program and keeps your projects, evidence and settings. If you chose a different place with `PROOF_PREFIX`, use the command installed there.
+
+To upgrade a copy you built from source, back up the project directory and run the new local installer with the same absolute `PROOF_PREFIX`. Rerun setup for named projects to refresh managed skills.
 
 **Develop the app.** Use a trusted source checkout and [the development commands](#developer-setup-on-linux-and-wsl). The checkout uses its own `proof.sqlite` unless you set `PROOF_DB`. Use `target/release/proofparlour` in place of the installed `proofparlour` command. To build the private archive and checksum in `dist/`, run `npm run package:local`. With dependencies installed and port 4377 free, `node install-check.mjs` exercises the archive in an isolated Linux prefix. Hosted Studio with PostgreSQL and the paired runner remains optional.
 
@@ -272,7 +276,7 @@ Add each client-side route to `paths`. The file rules above also apply to a loca
 
 Public checks, authenticated browser access and issue reporting have separate permissions.
 
-### Report through Team Reports
+### Report through Issue Reporting
 
 Pass JSON on stdin to `explore ID finding SEQ` with title, expected, observed, steps, kind (defect, question or suggestion), severity (low, medium, high or critical) and confidence (low, medium or high). It returns a key and sends nothing. Keep personal data out of descriptions. Keys match normalized title, origin, path, language, database location and destination. Preserve titles for retries and check for similar reports manually. Changed titles and moved projects can produce new keys.
 
@@ -280,7 +284,7 @@ When the approved scope names your reporting tool as its destination (`team-repo
 
 For managed reporting, check the application binding before routing drafts. `echo '{"action":"staff-connection"}' | ./parlour explore reporting` reads the selected project's connection. It confirms local configuration only. See [reporting destinations](INTEGRATIONS.md).
 
-An organization may set PROOF_STAFF_ADAPTER to an absolute trusted private executable. Keep it outside the generic package. Without this executable delivery is disabled. `explore ID deliver KEY create` previews the request without contacting the receiver. Following independent submission authorization, repeat with the approval digest as the last argument. Use answer or retest instead of create with the same reference and JSON stdin containing note and build. The adapter reads one JSON request on stdin and returns only destination (team-reports), key, reference (decimal string or null) and acknowledged (boolean). Lookup must reconcile the key and event before delivery. Each operation must be idempotent at the receiver. Uncertain attempts remain blocked until lookup confirms them or shows a `retrySafe` receiver has no report. The packet contains no screenshot bytes. Test with synthetic data first. No live adapter or authority is bundled.
+An organization may set PROOF_STAFF_ADAPTER to an absolute trusted private executable. Keep it outside the generic package. Without this executable delivery is disabled. A project can also switch Issue Reporting off, which stops lookups and sends until it is switched on again. `explore ID deliver KEY create` previews the request without contacting the receiver. Following independent submission authorization, repeat with the approval digest as the last argument. Use answer or retest instead of create with the same reference and JSON stdin containing note and build. The adapter reads one JSON request on stdin and returns only destination (team-reports), key, reference (decimal string or null) and acknowledged (boolean). Lookup must reconcile the key and event before delivery. Each operation must be idempotent at the receiver. Uncertain attempts remain blocked until lookup confirms them or shows a `retrySafe` receiver has no report. The packet contains no screenshot bytes. Test with synthetic data first. No live adapter or authority is bundled.
 
 
 Open a trusted clone in a coding agent with terminal access. In Claude Code use `/proof-interview`, in Codex use `$proof-interview`, or ask another client to follow `.agents/skills/proof-interview/SKILL.md`. In Swarm, open the worker in this checkout and use the same request. A coding agent can use the CLI directly. No MCP registration, webhook, hosted account or extra model service is needed for this path.
@@ -885,17 +889,17 @@ For an assignment with an approved scope, verify the application revision and co
 
 Use the reporting workspace's `./parlour explore reporting` with **one JSON object on stdin** per operation. From source use `target/release/proofparlour explore reporting`. All IDs refer to the same workspace.
 
-### Review a follow-up and prepare Team Reports drafts
+### Review a follow-up and prepare Issue Reporting drafts
 
 Use `followUpOf` on open with the original completed assignment UUID and the same build. Keep area and unit names stable. Review shows cumulative original coverage and separately counts extra checks. Older pairs use a unique matching title with a “follow-up” suffix, target, build and overlapping units. Check both titles before changing delivery. Original evidence and history remain available by batch.
 
-In the writable Studio open Review. For eligible closed local imports choose **Change destination to Team Reports**, check the site and assignments, then confirm the destination. This only changes the reporting policy. Open **Submit to Team Reports…** to select current drafts. Inspect suggested locations against the actual application, edit text, prepare local previews and review privacy. Select ready previews to exclude invalid or long drafts. Known local receipt matches are held. Final confirmation starts the configured receiver's duplicate lookup and submission. Review receipts and unresolved attempts before retrying. No screenshots, transcripts or private notes are attached.
+In the writable Studio open Review. For eligible closed local imports choose **Change destination to Issue Reporting**, check the site and assignments, then confirm the destination. This only changes the reporting policy. Open **Submit to Issue Reporting…** to select current drafts. Inspect suggested locations against the actual application, edit text, prepare local previews and review privacy. Select ready previews to exclude invalid or long drafts. Known local receipt matches are held. Final confirmation starts the configured receiver's duplicate lookup and submission. Review receipts and unresolved attempts before retrying. No screenshots, transcripts or private notes are attached.
 
 Web creation requires the deployment owner to configure both PROOF_STAFF_ADAPTER and PROOF_STAFF_STUDIO in the trusted Studio environment. Example value for the latter is `{"target":"example-staging","origin":"https://example.org","prefix":"/sample","language":"en"}`. This enables operators with writable Studio access to confirm exact create previews for that imported target only. Keep Studio on loopback or behind authenticated access. Terminal grants remain available. Other integrations and unconfigured sites have no web creation authority.
 
 For temporary redacted images, use explore reporting with `{"action":"capture-space","assignment":"UUID"}`. The worker receives an assignment-specific private folder. With approved disposal use `{"action":"clear-captures","assignment":"UUID","confirmed":true}` and check remaining. Only regular PNG, JPEG and WebP files with simple names are removed there. Other files, symlinks, older scratchpads, transcripts and saved evidence are untouched. These workflows are exercised with a synthetic receiver in reporting-check.mjs.
 
-Include `personas` (required managed sessions such as `["member","nonmember"]`) and `destination` in the open command. Use local, swarm, jira or team-reports. Jira and unconfigured Swarm projects support local handoffs only. For direct Swarm filing see the shared workflow below. Once closed, `{"action":"handoff","assignment":"UUID"}` returns approved unfiled drafts on the CLI. Nothing is sent. Check the destination for duplicates and obtain separate approval before sending through another tool. Older review commands without a destination retain the Team Reports preview workflow.
+Include `personas` (required managed sessions such as `["member","nonmember"]`) and `destination` in the open command. Use local, swarm, jira or team-reports. Jira and unconfigured Swarm projects support local handoffs only. For direct Swarm filing see the shared workflow below. Once closed, `{"action":"handoff","assignment":"UUID"}` returns approved unfiled drafts on the CLI. Nothing is sent. Check the destination for duplicates and obtain separate approval before sending through another tool. Older review commands without a destination retain the Issue Reporting preview workflow.
 
 Start with `explore start SCOPE DIGEST ASSIGNMENT` and add `assignment` to new import packets. Repeated identical imports within one assignment remain idempotent. Only attach freshly collected evidence. Failed role checks and denied authenticated document or API reads block the session. Close it and establish a fresh authorized session. Prior observations remain available.
 
@@ -906,12 +910,12 @@ Before closure run `{"action":"reconcile","assignment":"UUID"}`. Resolve gaps fi
 3. In Studio choose Review, select the investigation, then Review findings. A monitored workspace is read-only. Use its own Studio or CLI to edit. To read in the CLI use `{"action":"list","id":"INVESTIGATION_UUID"}`. For mutations copy the current id, key and version into each command and reload after each change. For action `save` supply the complete draft and page objects from the item, optional private note and decision draft, approved, deferred or dismissed. Reopen by saving a new decision. The original observation and finding stay intact. Action `history` takes id and key and returns local revisions. Keep these private.
 4. Approving a draft only prepares a preview. The importer has no external authority. Never infer an origin, language or exact route from a redacted label. Verify the public location independently and review all outgoing text. For the terminal workflow, use the grant shown under the preview. Configured operators may instead use the Studio procedure below. It takes id, key, version and the exact plan token. Refresh and confirm in Studio or use action `send` with the new version and same token. Edits invalidate authorization. Action `revoke` cancels an unused grant. Local assignments, samples and unsupported contexts stay locked. To review several findings together, open Review and send a batch. Select findings, verify the origin and the entry path for each group, and prepare drafts. Review every preview, then use the displayed grant-set in the terminal. It authorizes only those exact versions and sends nothing. Refresh, review the count and confirm in Studio. Keep Review open. Duplicate holds skip that item. A routing failure or uncertain write stops the batch. Receipts persist per finding. No unattended sending or automatic attachment upload.
 
-In Review, expand **View receipts** to match each filed finding to its Team Reports number and last checked status. Select the finding and choose **Check Team Reports status** to refresh it. Delivery alone does not confirm assignment or a fix. New report previews include the fixed byline Percy (Proof Parlour) within the length limit, 500 characters unless your organization settings raise it. Team Reports adapters should append the supplied content.byline on its own line after validating the report body. The tester account controls the reporter field.
-5. A receipt links to the original number. Check any unconfirmed attempt in Team Reports. Never create an alternate report. Retrying the same event performs lookup first and cannot repeat an uncertain write. For action `sync` use the current id, key and version. It reads the tester's status, question and deployment when supplied. Check the original site and build before retesting. Repeat the approved steps, then use action `follow` with operation `answer`, `retest` (note begins with `Still wrong: `) or `passed`, plus build and note. Answers and failed retests need a fresh grant and send. Success stays local. Team Reports owns disposition and downstream routing.
+In Review, expand **View receipts** to match each filed finding to its Issue Reporting number and last checked status. Select the finding and choose **Check Issue Reporting status** to refresh it. Delivery alone does not confirm assignment or a fix. New report previews include the fixed byline Percy (Proof Parlour) within the length limit, 500 characters unless your organization settings raise it. Issue Reporting adapters should append the supplied content.byline on its own line after validating the report body. The tester account controls the reporter field.
+5. A receipt links to the original number. Check any unconfirmed attempt in Issue Reporting. Never create an alternate report. Retrying the same event performs lookup first and cannot repeat an uncertain write. For action `sync` use the current id, key and version. It reads the tester's status, question and deployment when supplied. Check the original site and build before retesting. Repeat the approved steps, then use action `follow` with operation `answer`, `retest` (note begins with `Still wrong: `) or `passed`, plus build and note. Answers and failed retests need a fresh grant and send. Success stays local. Issue Reporting owns disposition and downstream routing.
 
 ### Verify deployed fixes
 
-Ask the agent to "Check whether our reported issues have been fixed and verify them." In the reporting workspace, open **Follow-up** and choose **Refresh Team Reports**. This reads the reporting account's own receipts. Local updates appear while the tab is open. No background browser or AI service runs. External status refresh is explicit. A report marked live is eligible for a retest. Fixed and not changing are closed dispositions, not evidence of a pass. The agent can revisit a fixed report if explicitly scoped.
+Ask the agent to "Check whether our reported issues have been fixed and verify them." In the reporting workspace, open **Follow-up** and choose **Refresh Issue Reporting**. This reads the reporting account's own receipts. Local updates appear while the tab is open. No background browser or AI service runs. External status refresh is explicit. A report marked live is eligible for a retest. Fixed and not changing are closed dispositions, not evidence of a pass. The agent can revisit a fixed report if explicitly scoped.
 
 Use JSON on stdin with `./parlour explore reporting` in the installed workspace. Use the documented source CLI when developing. Every mutation uses the current **id**, **key** and **version** from the queue. Never paste untrusted report data into shell commands.
 
@@ -920,7 +924,7 @@ Use JSON on stdin with `./parlour explore reporting` in the installed workspace.
 3. For an eligible report send `{"action":"begin-check","id":"...","key":"...","version":1,"origin":"https://example.org","build":"abc4","buildSource":"Version page","role":"visitor"}`. Keep the returned check object. Checks expire after one hour. Resume only from the same deployment, role and environment. If blocked, use `block-check` with id, key, version and reason. A missing session, uncertain release, unexpected data or incomplete regression check is a blocker.
 4. Reproduce the original steps with approved Playwright access. Inspect the rendered result and nearby behavior. In installed workspaces import `captureCheck` from `./.agents/skills/proof-interview/capture-check.mjs` (source checkout uses `./workers/capture-check.mjs`). Call `const { evidence, bytes } = await captureCheck(page, check, observedBuild, viewport, language)` on the relevant page. Use the original viewport label, after checking dimensions. The default returns a fingerprint only. The layoutOnly option hides text and media. Private captures return only the fingerprint even with this option. For a confirmed public visitor page only, {publicPage:true} returns a masked PNG. Use these options only when the scope permits. A layout preview cannot establish spelling, image content or contrast. For private data use narrow checks that return safe measurements or booleans. Do not put private pixels or DOM extracts in the transcript. Never send or retain image bytes without permission. The stored digest identifies a capture for that attempt. It cannot prove what the image shows. The CLI agent is responsible for the judgment and for checking actual login, state and build.
 5. Confirm the deployment again and sync the receipt. Read queue again. Stop if the attempt disappeared or the build changed. Use `finish-check` with the current id, key, version, attempt from check, verdict (pass or fail), observed result, regression check in `regression`, and the returned `evidence` object. Use safe summaries. A pass requires the expected behavior and no related regression. A failure records Still broken locally. Include any limitations. The original report, past attempts and deployment remain available after a change. Close the assignment when done.
-6. Choose Review failed retest in Follow-up to open the original report with its application build and observed failure prefilled. Use Review for questions. Review, authorize and send separately. Sync afterward. Never file another copy. Verified by Percy is local AI evidence only. Human confirmation and closure belong to Team Reports. The tester cannot submit a positive confirmation.
+6. Choose Review failed retest in Follow-up to open the original report with its application build and observed failure prefilled. Use Review for questions. Review, authorize and send separately. Sync afterward. Never file another copy. Verified by Percy is local AI evidence only. Human confirmation and closure belong to Issue Reporting. The tester cannot submit a positive confirmation.
 
 Automated checks exercise the queue, stale attempts, actual Chromium capture on a synthetic page, history and changed remote state with a simulated adapter. They do not certify any real deployment.
 
@@ -944,7 +948,7 @@ Proofs highlights live managed investigations in monitored workspaces. An import
 
 ### Shared Swarm reporting
 
-For a finished or limited proof with local drafts or Swarm as its destination, open Review and choose **Send to Swarm**. Select findings, check likely duplicates and review the exact text. Submit only after confirming the selected drafts. Each creates an unassigned task. Only the reviewed text, priority, source and opaque evidence identifiers go to Swarm. Attachments stay local. A confirmation explicitly permits sending the chosen local findings. Existing Team Reports and Jira routes are excluded.
+For a finished or limited proof with local drafts or Swarm as its destination, open Review and choose **Send to Swarm**. Select findings, check likely duplicates and review the exact text. Submit only after confirming the selected drafts. Each creates an unassigned task. Only the reviewed text, priority, source and opaque evidence identifiers go to Swarm. Attachments stay local. A confirmation explicitly permits sending the chosen local findings. Existing Issue Reporting and Jira routes are excluded.
 
 The same service accepts JSON on stdin through `./parlour explore swarm`. Start with `{"action":"list","assignment":"UUID"}`. Use the returned app and finding IDs in `{"action":"preview","assignment":"UUID","app":"catalogue","ids":["ID"]}`. Review the returned items. With explicit approval only, repeat the same input with action send and the returned approval field. A preview is valid for 15 minutes in its originating interface. Use action sync with filed IDs to refresh progress. List again to see receipts and deployment evidence. Retest the relevant build before declaring a fix verified.
 
@@ -956,15 +960,17 @@ Configure an installed Linux or WSL instance with an owner-only swarm.json besid
 {"endpoint":"https://swarm.example.org/mcp/ops","integration":"proofparlour","token":"REPLACE_WITH_DEDICATED_PRIVATE_CREDENTIAL","targets":[{"app":"catalogue","label":"Catalogue","projects":["catalogue-fresh"],"board":"https://swarm.example.org/?surface=tasks"}]}
 ```
 
+Instead of token, the file can name a credential: `"credential":{"file":"swarm.token"}` for an owner-only file beside swarm.json, or `"credential":{"env":"PARLOUR_SWARM_TOKEN"}`. Switch it on or off, name it and check it per project under [Connections](INTEGRATIONS.md#two-kinds-of-connection).
+
 Listing a monitored project here authorizes Studio operators to file and sync drafts for it. Source databases remain read-only to the filing service. Protect the adjacent swarm-receipts.sqlite ledger alongside the configuration and include both in private backups. The ledger contains approved payloads and receipts. For an interrupted request refresh receipts and preview the same unresolved selection again. Reuse the same integration and endpoint. The destination deduplicates identical request IDs. Matching normalized titles share a request ID per destination, even across projects. Similar titles are advisory within the batch and against prior submissions. The restricted integration cannot search unrelated board tickets. Check those separately. Deployment status is refreshed on demand. A partial deployment or closed ticket alone does not establish that a fix is ready.
 
 The synthetic swarm-check.mjs exercises selection, scope refusal, review, duplicate suppression, lost-response recovery and progress using a disposable endpoint.
 
-### Work through large Team Reports queues
+### Work through large Issue Reporting queues
 
-Open **Review**. A connected Team Reports project opens with **Ready** when it has prepared previews. Review includes the linked passes and shows the destination above the queues. If the proof is local, check the destination and explicitly choose Team Reports before preparing drafts.
+Open **Review**. A connected Issue Reporting project opens with **Ready** when it has prepared previews. Review includes the linked passes and shows the destination above the queues. If the proof is local, check the destination and explicitly choose Issue Reporting before preparing drafts.
 
-1. In **Ready**, choose **Review 50 for Team Reports** to review the eligible reports on the displayed page. Check individual rows to use a smaller batch. Repeated titles stay in the batch. Use **Compare matching titles** to compare languages, locations and evidence. **Remove from batch** leaves a preview in Ready.
+1. In **Ready**, choose **Review 50 for Issue Reporting** to review the eligible reports on the displayed page. Check individual rows to use a smaller batch. Repeated titles stay in the batch. Use **Compare matching titles** to compare languages, locations and evidence. **Remove from batch** leaves a preview in Ready.
 2. Read the batch previews. **Back to list** returns to your queue. Check the paths, evidence, duplicates and privacy. Checking the verification box enables **Confirm sending** on the same screen.
 3. Check the destination, count and titles. Only **Confirm sending** starts delivery. Keep the tab open. Stopping waits for the current response.
 4. Check the batch summary and **View receipts**. **Submitted** keeps confirmed receipts after reload. Use **Review holds** to resolve possible duplicates or uncertain deliveries separately.
@@ -985,11 +991,11 @@ For long reports open Shorten with CLI agent and give the displayed request to y
 
 ### Optional code-only reports
 
-Engineering findings stay local by default. For an approved site-wide integration, set `PROOF_STAFF_CODE_ORIGIN` on the reporting worker to the exact HTTPS origin of the configured Team Reports site. Only use an adapter that understands `observation.evidence` set to `code-only` and can identify site-wide reports. Keep the viewport as `terminal`. The reporting computer is not a tested browser.
+Engineering findings stay local by default. For an approved site-wide integration, set `PROOF_STAFF_CODE_ORIGIN` on the reporting worker to the exact HTTPS origin of the configured Issue Reporting site. Only use an adapter that understands `observation.evidence` set to `code-only` and can identify site-wide reports. Keep the viewport as `terminal`. The reporting computer is not a tested browser.
 
 Use the reporting CLI to save a separate approved draft with the site root, report language, a title beginning with `[Code only] ` and an observation beginning with `Source review only. `. Include the source location and a proposed verification step. Preview and approve the exact text before delivery. A source review does not count toward browser coverage.
 
-### When a Team Reports batch stops
+### When a Issue Reporting batch stops
 
 A rate limit pauses delivery. Return to Ready after the displayed time and review the remaining reports. Studio does not resume automatically.
 
@@ -997,9 +1003,9 @@ If delivery is interrupted, inspect the named report and check its receipt befor
 
 An adapter may return `http`, a list of each call and its HTTP status (null for no answer). The proof database keeps it in `staff_calls`. It may return `failed: true` when it could not finish, adding `notSent: true` only if the receiver wrote nothing. Declare `retrySafe: true` only when the receiver answers a repeated key with the first report. When several adapters are installed, update each one: a project linked to a site uses its `staff-APP.mjs`.
 
-### Resolve a Team Reports hold
+### Resolve a Issue Reporting hold
 
-Open Pending and select a held finding. Use **Check Team Reports matches** if the original hold has no comparison details. This looks up matches without filing. Compare the cited report and your observation. **Edit draft** returns it to local review. **Dismiss as duplicate** asks for confirmation and preserves the local history. For a different behavior choose **Reviewed — distinct issue** and review the preview in Ready. Sending still requires a separate confirmation.
+Open Pending and select a held finding. Use **Check Issue Reporting matches** if the original hold has no comparison details. This looks up matches without filing. Compare the cited report and your observation. **Edit draft** returns it to local review. **Dismiss as duplicate** asks for confirmation and preserves the local history. For a different behavior choose **Reviewed — distinct issue** and review the preview in Ready. Sending still requires a separate confirmation.
 
 Studio passes the reviewed match fingerprints to the adapter on create. The adapter must recheck them before writing and hold exact or changed matches. Only an explicit pre-write refusal with `notSent: true`, a hold reason, no receipt and no acknowledgement can release a reserved attempt. For uncertain delivery, use **Check receipt without resending**. This looks up the original key and records a confirmed receipt if available. If no receipt exists and the adapter declares `retrySafe: true`, the report returns to Ready for another confirmed send with the same key. Without that declaration the retry stays locked.
 
@@ -1009,7 +1015,7 @@ Adapters can return matches with a numeric reference string, stable SHA-256 fing
 
 Ask your CLI agent to proof a publication and its repository. The interview loads [the publication guide](.agents/skills/proof-publication/SKILL.md). Set house style, editions, prototype guidance, coverage and fix instructions in project settings. The guide includes the inventory and claim protocol. Keep one assignment for the sample and use Studio to follow reviewed, waiting, blocked and omitted pages. A lease expires after 15 minutes without a heartbeat. Resume against the same build. The page budget is separate from browser request and journey limits.
 
-Read-only monitors stay read-only by default. To enable Team Reports review for a monitored project, the operator can map its storage key in the host private/reporting-projects.json to target, origin, prefix and language, with an owner-only file and a dedicated owner-only private/staff-bridge.mjs in the monitored project. Test routing with a fake adapter first. Never put secrets in the directory or standards. Use node publishing-check.mjs for the offline campaign test.
+Read-only monitors stay read-only by default. To enable Issue Reporting review for a monitored project, the operator can map its storage key in the host private/reporting-projects.json to target, origin, prefix and language, with an owner-only file and a dedicated owner-only private/staff-bridge.mjs in the monitored project. Test routing with a fake adapter first. Never put secrets in the directory or standards. Use node publishing-check.mjs for the offline campaign test.
 
 ## Resume outstanding checks
 
@@ -1021,13 +1027,13 @@ Browser readiness requires OpenSSL on PATH. Doctor navigates to a temporary HTTP
 
 Start the worker in the Proof Parlour repository. Choose the project on Dashboard. Open Proofs for current work and Review for the original proof together with its follow-ups. Select a pass to narrow the list. Check the destination and site before preparing previews. Settings shows whether the selected integration is configured. Changing a preference grants no access and sends nothing. Follow-up tracks deployed fixes.
 
-In Team Reports review, keep a code-only item locally to remove it from Pending. Find it again with the Saved locally filter. Use Copy browser checks for worker to request evidence for all filtered engineering findings without linked browser reports. Copy worker follow-up requests a single check. The worker may link a new browser finding to an imported Code only observation on the same proof or its follow-up, site, route and build. Pending lists duplicate ticket numbers for comparison. Dismissed shows the recorded reason when available. A code-only finding can be valid even when no public reproduction is possible.
+In Issue Reporting review, keep a code-only item locally to remove it from Pending. Find it again with the Saved locally filter. Use Copy browser checks for worker to request evidence for all filtered engineering findings without linked browser reports. Copy worker follow-up requests a single check. The worker may link a new browser finding to an imported Code only observation on the same proof or its follow-up, site, route and build. Pending lists duplicate ticket numbers for comparison. Dismissed shows the recorded reason when available. A code-only finding can be valid even when no public reproduction is possible.
 
 ### Review controls
 
 Review → Pending → Dismiss finding removes an unsent finding locally. Open Dismissed to restore it. For code-only concerns, Keep locally saves a separate decision. Copy for developer prepares plain text for manual handoff. No issue is created. Copy worker follow-up prepares a request for further proofing.
 
-At the Team Reports confirmation, check the site, pass and selected titles. Stop after current report lets the request already in progress settle. Review the receipts and reselect any remaining previews. Closing a browser tab cannot undo a request.
+At the Issue Reporting confirmation, check the site, pass and selected titles. Stop after current report lets the request already in progress settle. Review the receipts and reselect any remaining previews. Closing a browser tab cannot undo a request.
 
 The isolated Studio suite exercises local decisions, restoration, destination confirmation and batch controls with a simulated adapter. Publication tests use a local database and synthetic pages. New publication progress fields come from worker reports. Uninstrumented browser traffic is not counted automatically.
 
@@ -1041,7 +1047,7 @@ Automated coverage uses disposable data and a simulated Swarm endpoint. The brow
 
 ### Managed routes and follow-up
 
-In Review, choose **Verify deployed fixes** beside submitted findings. In Follow-up the Team Reports filter limits the request. Copy it to the Proof Parlour worker, then review the proposed retests. Sync checks ticket progress separately.
+In Review, choose **Verify deployed fixes** beside submitted findings. In Follow-up the Issue Reporting filter limits the request. Copy it to the Proof Parlour worker, then review the proposed retests. Sync checks ticket progress separately.
 
 Managed application profiles require [organization settings](INTEGRATIONS.md#organization-settings) and an approved bridge. The public build has no named application routes. Link and monitor each source explicitly. See [integration setup](INTEGRATIONS.md) for local exports, GitHub Issues and HTTP delivery.
 

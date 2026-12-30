@@ -1064,6 +1064,7 @@ header .utilities{gap:.7rem}
 .connectionPanel{background:var(--base);border:1px solid var(--edge);border-left:4px solid var(--accent);border-radius:.7rem;padding:1rem;margin:.8rem 0;overflow-wrap:anywhere}
 .connectionPanel blockquote{background:var(--paper);margin:.8rem 0;padding:.85rem;border-radius:.55rem}
 .connectionPanel button{margin:.25rem .4rem .25rem 0}
+.connectionChoice{border:1px solid var(--edge);border-radius:.6rem;padding:.8rem;display:grid;gap:.7rem;min-width:0;align-content:start}.connectionChoice p{margin:0}.connectionPanel .connectionChoice legend{font-weight:700}.connectionChoice input:not([type=checkbox]),.connectionChoice select{width:100%;min-width:0}.directory .connectionSwitch{display:flex;align-items:center;gap:.5rem}
 .connectionLine{display:flex;justify-content:space-between;flex-wrap:wrap;gap:.3rem;padding:.65rem 0;border-bottom:1px solid var(--edge)}
 .ppDashboard .ppHistory,.panel.proofOverview,.panel.assignmentResults,.panel.publicationProgress{box-shadow:0 3px 9px #301a3908;border-radius:.9rem}
 .proofOverview .proofHeading,.assignmentResults>h2{padding-bottom:.75rem;border-bottom:1px solid var(--edge)}

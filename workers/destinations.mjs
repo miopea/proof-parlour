@@ -1,10 +1,11 @@
 // One operator-owned binding per workspace. Never accept an endpoint or credential from a report.
 import { DatabaseSync } from 'node:sqlite'
-import { readFileSync, realpathSync, statSync, existsSync } from 'node:fs'
+import { realpathSync, statSync, existsSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { policy } from './policy.mjs'
+import { credential, held, protectedFile, secret } from './integrations.mjs'
 const hash = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex')
 const check = (ok, msg) => {
   if (!ok) throw Error(msg)
@@ -20,6 +21,7 @@ const base = {
     .optional(),
   codeOnly: z.boolean().default(false),
   instructions: z.string().max(500).default(''),
+  credential: credential.optional(),
 }
 const config = z.discriminatedUnion('provider', [
   z.strictObject({
@@ -34,17 +36,14 @@ const config = z.discriminatedUnion('provider', [
     endpoint: z.string().regex(/^https:\/\/[a-z0-9.-]+\/[a-zA-Z0-9_/-]+$/),
   }),
 ])
-function read(file) {
-  const st = statSync(file)
-  check(
-    realpathSync(file) === file &&
-      st.isFile() &&
-      st.uid === process.getuid() &&
-      !(st.mode & 0o077) &&
-      st.size < 65536,
-    'Protect connector files',
-  )
-  return readFileSync(file, 'utf8').trim()
+const tokenOf = (c, root) =>
+  secret(c.credential ?? { file: 'destination.token' }, join(root, 'private'))
+function hasToken(c, root) {
+  try {
+    return !!tokenOf(c, root)
+  } catch {
+    return false
+  }
 }
 export function connectionStatus(root) {
   try {
@@ -55,7 +54,8 @@ export function connectionStatus(root) {
       origin: c.origin,
       count: c.assignments.length,
       codeOnly: c.codeOnly,
-      credential: existsSync(join(root, 'private', 'destination.token')),
+      credential: hasToken(c, root),
+      provider: c.provider,
     }
   } catch {
     return { error: true }
@@ -65,7 +65,7 @@ function binding(root, assignments) {
   const path = join(root, 'private', 'destination.json')
   if (!existsSync(path)) return
   try {
-    const c = config.parse(JSON.parse(read(path)))
+    const c = config.parse(JSON.parse(protectedFile(path)))
     check(
       c.project === basename(root) &&
         assignments.every((a) => c.assignments.includes(a)),
@@ -83,6 +83,48 @@ function binding(root, assignments) {
       'Check the private destination profile and approved assignments',
     )
   }
+}
+// Reads the destination's answer to an ordinary request. No report leaves this machine.
+export async function checkDestination(root, transport = fetch) {
+  const c = binding(root, []),
+    github = c.provider === 'github'
+  const response = await transport(
+    github ? 'https://api.github.com/repos/' + c.repository : c.endpoint,
+    {
+      method: github ? 'GET' : 'HEAD',
+      signal: AbortSignal.timeout(10000),
+      redirect: 'error',
+      headers: {
+        Authorization: 'Bearer ' + tokenOf(c, root),
+        'User-Agent': 'ProofParlour',
+      },
+    },
+  )
+  if ([401, 403].includes(response.status))
+    return { ok: false, message: 'The destination refused this token.' }
+  if (github) {
+    if (!response.ok)
+      return {
+        ok: false,
+        message: 'GitHub shows no such repository to this token.',
+      }
+    const { has_issues } = await response.json()
+    return has_issues
+      ? {
+          ok: true,
+          message:
+            'GitHub accepted the token for this repository. Permission to create issues shows only when you send.',
+        }
+      : { ok: false, message: 'Issues are turned off in this repository.' }
+  }
+  // Many receivers accept only POST, so 405 still shows that one is there.
+  return response.ok || response.status === 405
+    ? {
+        ok: true,
+        message:
+          'The receiver answered. Whether it accepts reports shows only when you send.',
+      }
+    : { ok: false, message: 'The receiver answered ' + response.status + '.' }
 }
 const unsafe =
   /\bBearer\s+\S+|(?:password|cookie|token|secret|api[-_ ]?key)\s*[:=]\s*\S+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|-----BEGIN .*PRIVATE KEY|github_pat_|gh[porsu]_/i
@@ -180,6 +222,7 @@ export async function destinations(database, request, transport = fetch) {
   } catch (e) {
     error = e.message
   }
+  const off = c && held(database, c.provider)
   const ledger = join(root, 'destination-receipts.sqlite')
   if (c && existsSync(ledger))
     check(
@@ -205,6 +248,8 @@ export async function destinations(database, request, transport = fetch) {
           : 'Delivery uncertain. Check the destination before retrying.'
         : !c
           ? 'Local export only'
+          : off
+            ? off
           : !allows(site, 'custom')
             ? 'This organization does not send its reports here'
             : !local ||
@@ -216,20 +261,30 @@ export async function destinations(database, request, transport = fetch) {
                 : unsafe.test(Object.values(packet).join(' '))
                   ? 'Remove sensitive text'
                   : null
-      return { k, revision, packet, blocked, text: markdown(packet) }
+      return {
+        k,
+        revision,
+        packet,
+        blocked,
+        text: markdown(packet),
+        filed: !!receipt,
+      }
     })
     if (x.action === 'list')
       return {
         label: c?.label,
         error,
+        off: off || undefined,
         codeOnly: c?.codeOnly,
         labels: c?.labels,
-        items: list.map(({ packet, blocked, text }) => ({
+        items: list.map(({ packet, blocked, text, filed }) => ({
           report: packet,
           blocked,
           text,
+          filed,
         })),
       }
+    check(!off, off + ' Nothing sent.')
     check(
       c && records && x.ids && new Set(x.ids).size === x.ids.length,
       'Choose distinct reports and a configured connection',
@@ -254,8 +309,7 @@ export async function destinations(database, request, transport = fetch) {
       }
     }
     check(x.confirmed && x.approval, 'Confirm the preview')
-    const token = read(join(root, 'private', 'destination.token'))
-    check(token.length >= 16 && !/\s/.test(token), 'Check connector token')
+    const token = tokenOf(c, root)
     check(
       records
         .prepare('DELETE FROM previews WHERE id=? AND digest=? AND expires>?')

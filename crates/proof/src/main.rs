@@ -189,8 +189,13 @@ impl App {
         }
         Ok(())
     }
+    /// Released packages carry their own Node.js. Source builds use the one on PATH.
+    fn runtime(&self) -> PathBuf {
+        let own = self.root.join("runtime/bin/node");
+        if own.is_file() { own } else { "node".into() }
+    }
     fn node(&self, file: &str) -> Command {
-        let mut cmd = Command::new("node");
+        let mut cmd = Command::new(self.runtime());
         cmd.arg(self.root.join(file)).env("PROOF_DB", &self.db);
         if self.isolated {
             cmd.env("PROOF_LOCAL_PROJECT", &self.project)
@@ -252,7 +257,7 @@ fn main() -> Result<()> {
     }
     if matches!(cmd, "help" | "-h" | "--help") {
         println!(
-            "The Proof Parlour · native workspace\nproofparlour [--project NAME] COMMAND\n  studio [--port PORT] | sandbox | status | doctor [ENGINE] | setup [chromium|firefox|webkit] | monitor-project NAME on|off\n  run [--agent-review] | monitor | ai_claim ID | ai_finish LEASE OUTCOME NOTE | ai_release LEASE\n  history | brief ID | read ID | evidence ID ITEM | mcp\n  Add --json to run, history, brief or status for full JSON. Piped output is always JSON.\n  publication preview FILE | publication run FILE SHA256\n  watch-activity ASSIGNMENT SESSION.jsonl (opt-in Claude activity)\n  explore reporting (JSON stdin: scope-template, scope-preview, open, method, assess, quality, progress, reconcile)\n  explore destinations (list, preview or send JSON stdin)\n  explore swarm (list, preview, send or sync JSON stdin)\n  explore import (local evidence JSON stdin) | explore preview FILE|sample|trial-27|trial-64 | explore start SCOPE DIGEST [ASSIGNMENT] | explore list\n  explore ID open PATH | inspect | read [OFFSET] | shot [CONTROL] | measure CONTROL | key KEY | scroll PX | follow CONTROL | click CONTROL | viewport SIZE | back | status | close\n  explore ID batch | validate-record | record | compare BEFORE AFTER | brief | progress NOTE | finish complete|limited|follow-up|incomplete NOTE\n  explore ID credit TOKEN clear|candidate NOTE\n  explore ID review SEQ STAGE OUTCOME NOTE [EVIDENCE_SEQ ...] | finding SEQ (JSON stdin) | handoff KEY | receipt KEY NUMBER | deliver KEY create|answer|retest [DIGEST]\n  events | cancel RUN_ID | schedule [UNIX_SECONDS|cancel] (sample only while Studio runs)\n  compare-text ORIGINAL.txt CURRENT.txt\n  snapshot NEW_FILE | backup FILE | restore FILE [SHA256]\n  claim ID | claim_item ID ITEM | checkpoint LEASE NOTE | release LEASE\n  finish LEASE OUTCOME NOTE | extensions-help"
+            "The Proof Parlour · native workspace\nproofparlour [--project NAME] COMMAND\n  studio [--port PORT] | sandbox | status | doctor [ENGINE] | setup [chromium|firefox|webkit] | monitor-project NAME on|off\n  update [--check] | rollback | uninstall (installed releases)\n  run [--agent-review] | monitor | ai_claim ID | ai_finish LEASE OUTCOME NOTE | ai_release LEASE\n  history | brief ID | read ID | evidence ID ITEM | mcp\n  Add --json to run, history, brief or status for full JSON. Piped output is always JSON.\n  publication preview FILE | publication run FILE SHA256\n  watch-activity ASSIGNMENT SESSION.jsonl (opt-in Claude activity)\n  explore reporting (JSON stdin: scope-template, scope-preview, open, method, assess, quality, progress, reconcile)\n  explore integrations (status, set, check or reset JSON stdin)\n  explore destinations (list, preview or send JSON stdin)\n  explore swarm (list, preview, send or sync JSON stdin)\n  explore import (local evidence JSON stdin) | explore preview FILE|sample|trial-27|trial-64 | explore start SCOPE DIGEST [ASSIGNMENT] | explore list\n  explore ID open PATH | inspect | read [OFFSET] | shot [CONTROL] | measure CONTROL | key KEY | scroll PX | follow CONTROL | click CONTROL | viewport SIZE | back | status | close\n  explore ID batch | validate-record | record | compare BEFORE AFTER | brief | progress NOTE | finish complete|limited|follow-up|incomplete NOTE\n  explore ID credit TOKEN clear|candidate NOTE\n  explore ID review SEQ STAGE OUTCOME NOTE [EVIDENCE_SEQ ...] | finding SEQ (JSON stdin) | handoff KEY | receipt KEY NUMBER | deliver KEY create|answer|retest [DIGEST]\n  events | cancel RUN_ID | schedule [UNIX_SECONDS|cancel] (sample only while Studio runs)\n  compare-text ORIGINAL.txt CURRENT.txt\n  snapshot NEW_FILE | backup FILE | restore FILE [SHA256]\n  claim ID | claim_item ID ITEM | checkpoint LEASE NOTE | release LEASE\n  finish LEASE OUTCOME NOTE | extensions-help"
         );
         return Ok(());
     }
@@ -277,11 +282,23 @@ fn main() -> Result<()> {
         ensure!(status.success(), "Browser check failed");
         return Ok(());
     }
+    if matches!(cmd, "update" | "rollback" | "uninstall") {
+        ensure!(
+            a.root.join("release.json").is_file(),
+            "This copy was built from source. Update or remove it the way it was installed"
+        );
+        let status = Command::new(a.runtime())
+            .arg(a.root.join("manage.mjs"))
+            .args(&args)
+            .status()?;
+        ensure!(status.success(), "{cmd} did not finish");
+        return Ok(());
+    }
     if matches!(cmd, "setup" | "monitor-project") {
         if !a.installed {
             bail!("Developer setup: npm ci followed by npx playwright install chromium --no-shell");
         }
-        let status = Command::new("node")
+        let status = Command::new(a.runtime())
             .arg(a.root.join("local-cli.mjs"))
             .args(["--project", &a.project])
             .args(&args)

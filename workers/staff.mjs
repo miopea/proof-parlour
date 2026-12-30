@@ -2,9 +2,10 @@
 // task system or fallback is accepted from page evidence or a manifest.
 import { execFileSync } from 'node:child_process'
 import { isAbsolute } from 'node:path'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { requireDelivery, TOOL, TOOL_NAME } from './policy.mjs'
+import { requireEnabled } from './integrations.mjs'
 
 const digest = (value) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -42,6 +43,36 @@ const reply = z.strictObject({
     .max(20)
     .optional(),
 })
+const run = (adapter, payload) =>
+  reply.parse(
+    JSON.parse(
+      execFileSync(adapter, [], {
+        input: JSON.stringify(payload),
+        encoding: 'utf8',
+        stdio: 'pipe',
+        timeout: 12000,
+        maxBuffer: 16384,
+      }),
+    ),
+  )
+// Looks up a receipt that cannot exist. Lookups write nothing at the receiver.
+export function checkAdapter(adapter) {
+  const [key, event] = [0, 0].map(() => randomBytes(32).toString('hex'))
+  const answer = run(adapter, {
+    destination: TOOL,
+    key,
+    event,
+    operation: 'lookup',
+    reference: null,
+  })
+  return answer.key === key && !answer.failed && !answer.reference
+    ? {
+        ok: true,
+        message:
+          'The adapter answered a receipt lookup. Nothing was filed or changed.',
+      }
+    : { ok: false, message: 'The adapter could not finish a receipt lookup.' }
+}
 function recordCalls(db, event, key, http) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS staff_calls(event TEXT NOT NULL,key TEXT NOT NULL,call TEXT NOT NULL,status INTEGER,at INTEGER NOT NULL)',
@@ -63,6 +94,7 @@ export function deliver(
       'No approved ' + TOOL_NAME + ' adapter configured. Nothing sent.',
     )
   requireDelivery(packet.site?.origin, TOOL)
+  requireEnabled(process.env.PROOF_DB, TOOL)
   const mode = z.enum(['create', 'answer', 'retest']).parse(operation)
   const content =
     mode === 'create'
@@ -91,17 +123,7 @@ export function deliver(
   function call(payload) {
     let result
     try {
-      result = reply.parse(
-        JSON.parse(
-          execFileSync(adapter, [], {
-            input: JSON.stringify(payload),
-            encoding: 'utf8',
-            stdio: 'pipe',
-            timeout: 12000,
-            maxBuffer: 16384,
-          }),
-        ),
-      )
+      result = run(adapter, payload)
     } catch {
       throw Error(
         TOOL_NAME +

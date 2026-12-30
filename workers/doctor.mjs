@@ -22,8 +22,11 @@ async function checkTLS(browser) {
       [
         'req',
         '-x509',
+        // An RSA key takes a random time to make, too long for a slow computer.
         '-newkey',
-        'rsa:2048',
+        'ec',
+        '-pkeyopt',
+        'ec_paramgen_curve:P-256',
         '-nodes',
         '-days',
         '1',
