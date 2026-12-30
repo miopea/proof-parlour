@@ -18,7 +18,7 @@
     "demo": "node proof.ts demo",
     "campaign": "node campaign.ts",
     "test:browser": "node --test browser.test.ts",
-    "test:connectors": "node --test destinations.test.mjs organization.test.mjs private-review.test.mjs && node destinations-check.mjs && node review-batch-check.mjs",
+    "test:connectors": "node --test destinations.test.mjs organization.test.mjs report-length.test.mjs private-review.test.mjs && node destinations-check.mjs && node review-batch-check.mjs",
     "test:postgres": "node postgres-test.ts",
     "typecheck": "tsc",
     "score": "node score.ts"

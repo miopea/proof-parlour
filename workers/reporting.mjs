@@ -1,5 +1,11 @@
 import { reviewHints } from './triage.mjs'
-import { policy, requireDelivery, TOOL, TOOL_NAME } from './policy.mjs'
+import {
+  policy,
+  requireDelivery,
+  TEXT_LIMIT,
+  TOOL,
+  TOOL_NAME,
+} from './policy.mjs'
 import { recoveryCommands, recover } from './recovery.mjs'
 import {
   publishing,
@@ -39,11 +45,18 @@ const line = z
   .max(1200)
   .refine((s) => !s.includes('\0'))
 const build = z.string().regex(/^[\w.-]{1,64}$/)
+// As long as a recorded finding's own fields.
+const field = z
+  .string()
+  .trim()
+  .min(1)
+  .max(1500)
+  .refine((s) => !s.includes('\0'))
 const draft = z.strictObject({
-  title: line,
-  observed: line,
-  expected: line,
-  steps: line,
+  title: field,
+  observed: field,
+  expected: field,
+  steps: field,
   kind: z.enum(['defect', 'question', 'suggestion']),
   severity: z.enum(['low', 'medium', 'high', 'critical']),
   confidence: z.enum(['low', 'medium', 'high']),
@@ -135,10 +148,10 @@ const command = z.discriminatedUnion(
     'draft-audit': { assignment: uuid },
     shorten: {
       ...item,
-      title: line,
-      observed: line,
-      expected: line,
-      steps: line,
+      title: field,
+      observed: field,
+      expected: field,
+      steps: field,
     },
     history: { id: uuid, key: hex },
     save: {
@@ -279,6 +292,11 @@ function matchingReceipt(db, row, draft) {
       )
     })?.reference
 }
+// Answers and retest notes stay short, whatever a new report may hold.
+const FOLLOW_LIMIT = 500
+const tooLong = (text, limit) =>
+  text?.length > limit &&
+  `Shorten by ${text.length - limit} characters. ${TOOL_NAME} accepts ${limit}, attribution included.`
 function preview(db, row, s) {
   const existing = row.reference
   const operation = s.follow?.operation || 'create'
@@ -375,12 +393,10 @@ function preview(db, row, s) {
         routeSite.app +
         '.',
     }
-  if (text.length > 500 || sensitive.test(text))
-    return {
-      ...out,
-      blocked:
-        'Remove sensitive text and keep the report within 500 characters.',
-    }
+  const long = tooLong(text, existing ? FOLLOW_LIMIT : TEXT_LIMIT)
+  if (long) return { ...out, blocked: long }
+  if (sensitive.test(text))
+    return { ...out, blocked: 'Remove sensitive text before sending.' }
   if (!policy().allows(site.origin, TOOL))
     return {
       ...out,
@@ -736,14 +752,14 @@ function draftAudit(db, assignment) {
       })
       continue
     }
-    if (text.length > 500) {
+    if (text.length > TEXT_LIMIT) {
       const fields = {
         title: d.title,
         observed: d.observed,
         expected: d.expected,
         steps: d.steps.split('\nWorker instructions: ')[0],
       }
-      const excess = text.length - 500
+      const excess = text.length - TEXT_LIMIT
       rewrite.push({
         ...ref,
         excess,
@@ -752,7 +768,7 @@ function draftAudit(db, assignment) {
       })
     }
   }
-  return { rewrite, held, sent: false }
+  return { limit: TEXT_LIMIT, rewrite, held, sent: false }
 }
 function staffText(row, d, build) {
   return [
@@ -1469,8 +1485,8 @@ export function reporting(db, input, source) {
             plan.text = local.text
             if (local.blocked?.startsWith('Source review only.'))
               plan.blocked = local.blocked
-            if (local.text?.length > 500)
-              plan.blocked = 'Shorten the text to 500 characters.'
+            const long = tooLong(local.text, TEXT_LIMIT)
+            if (long) plan.blocked = long
           }
           const events = sql(
             'SELECT operation,state,reference,at FROM staff_events WHERE key=? ORDER BY at DESC',
@@ -1685,7 +1701,7 @@ export function reporting(db, input, source) {
         ? s.draft.steps.slice(s.draft.steps.lastIndexOf(label))
         : ''
       check(
-        before?.length > 500 && !x.steps.includes(label),
+        before?.length > TEXT_LIMIT && !x.steps.includes(label),
         'Only shorten over-limit previews. Instructions are retained automatically.',
       )
       s.beforeShorten ??= s.draft
@@ -1699,7 +1715,7 @@ export function reporting(db, input, source) {
       s.decision = 'draft'
       const after = render()
       check(
-        after && after.length <= 500 && !sensitive.test(after),
+        after && after.length <= TEXT_LIMIT && !sensitive.test(after),
         'Check length or sensitive text',
       )
       return {

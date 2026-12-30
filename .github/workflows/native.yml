@@ -50,7 +50,7 @@ jobs:
           npm ci --ignore-scripts
           npx playwright install --with-deps chromium --no-shell
           export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/src"
-          node --test destinations.test.mjs organization.test.mjs private-review.test.mjs
+          node --test destinations.test.mjs organization.test.mjs report-length.test.mjs private-review.test.mjs
           npm run package:local
           node review-batch-check.mjs
           node destinations-check.mjs

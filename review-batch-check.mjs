@@ -23,7 +23,8 @@ try {
   p.setDefaultTimeout(3000)
   p.on('pageerror', (e) => console.error(e.message))
   let writes = 0,
-    keeps = 0
+    keeps = 0,
+    textLimit = 500
   const origin = 'https://example.test'
   const items = Array.from({ length: 805 }, (_, n) => {
     const route = '/page/' + n
@@ -58,6 +59,11 @@ try {
       if (action === 'list')
         return r.fulfill({
           json: {
+            reportingTool: {
+              key: 'team-reports',
+              name: 'Team Reports',
+              textLimit,
+            },
             studioSite: { origin, target: 'test', prefix: '', language: 'en' },
             items,
           },
@@ -191,6 +197,46 @@ try {
   assert.ok(await p.getByText('Confirm sending 2 to Team Reports').isDisabled())
   await p.getByText(/I verified the paths/).click()
   assert.ok(await p.getByText('Confirm sending 2 to Team Reports').isEnabled())
+  // A higher limit offers the text from before shortening, on unsent reports only.
+  const short = items[0].draft
+  const whole = {
+    ...short,
+    observed: 'Seen in full. '.repeat(60).trim(),
+    steps: 'Open page',
+  }
+  for (const i of items)
+    Object.assign(i, {
+      decision: 'draft',
+      blocked: undefined,
+      matches: undefined,
+      events: [],
+      draft: { ...short, steps: 'Open\nWorker instructions: Keep the layout' },
+      beforeShorten: whole,
+      plan: { operation: 'create', text: 'Report' },
+    })
+  items[1].reference = '77'
+  const offer = p.getByRole('button', { name: 'Use the earlier, longer text' })
+  const openFirst = async (tab) => {
+    await p.reload()
+    await p.addScriptTag({ content: js.outputFiles[0].text })
+    await p.getByText(tab, { exact: true }).click()
+    await p.locator('.scanRow button').first().click()
+    await p.getByText('Compare earlier draft').click()
+  }
+  await openFirst('Pending (1)')
+  assert.equal(await offer.count(), 0)
+  textLimit = 2000
+  await openFirst('Submitted (1)')
+  assert.equal(await offer.count(), 0)
+  await openFirst('Pending (1)')
+  await offer.click()
+  await p.getByText(/\/ 2000 characters including attribution/).waitFor()
+  assert.equal(await p.getByLabel('Observed').inputValue(), whole.observed)
+  assert.equal(
+    await p.getByPlaceholder(/Describe constraints/).inputValue(),
+    'Keep the layout',
+  )
+  assert.equal(await offer.count(), 0)
   assert.equal(writes, 0)
   console.log(
     '805 findings, 50 selected, compared, removed 1, 49 at confirmation, partial local update recovered, no submissions',

@@ -182,7 +182,7 @@ Studio offers a CLI handoff for unresolved checks. The worker retries within aut
 
 Dashboard groups proof history by original proof. Proofs shows live work. Review combines related passes with explicit pass counts and separate local decisions, approvals and confirmed receipts. Follow-up tracks fixes. Preserve earlier links, reporting history and project boundaries. Clearly distinguish the preferred destination, configured access and the destination of the current proof. A preference never authorizes delivery. Keep code-only evidence recoverable locally with a worker follow-up action.
 
-The CLI worker checks Team Reports length before handoff and rewrites oversized unapproved drafts with the original instructions intact. Measure the exact outgoing text including attribution against 500 characters. Retain earlier wording. When a faithful rewrite is impossible, explain why it remains held. Never automatically approve or send.
+The CLI worker checks Team Reports length before handoff and rewrites oversized unapproved drafts with the original instructions intact. Measure the exact outgoing text including attribution against the tool's limit, 500 characters unless the organization settings raise it. Shorten only what exceeds the limit. Retain earlier wording. When a faithful rewrite is impossible, explain why it remains held. Never automatically approve or send.
 
 Estimate browser work separately from HTTP reachability checks. Record inspected views, articles read and cumulative loads as milestones. Warn at 85 percent or when remaining work exceeds capacity. Only the operator can extend scope. Asset discovery grants no network permission. A reachable link or a screenshot alone earns no review credit.
 
