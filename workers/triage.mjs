@@ -1,3 +1,4 @@
+import { policy } from './policy.mjs'
 // Advisory only. Never infer a receipt or dismiss evidence from wording.
 const themes = [
   [
@@ -115,9 +116,9 @@ export function reviewHints(db, batch) {
   const target = scope.site.origin
   const all = db
     .prepare(
-      "SELECT f.id,f.key,f.body,f.reference,r.snapshot,o.route,o.viewport,json_extract(o.detail,'$.corroborates') link,m.group_id proof FROM visitor_findings f JOIN investigations i ON f.id=i.id JOIN observations o ON f.id=o.id AND f.seq=o.seq JOIN proof_members m ON m.investigation=f.id LEFT JOIN report_reviews r ON f.id=r.id AND f.key=r.key WHERE json_extract(i.scope,'$.site.origin')=? AND i.demo=0 ORDER BY f.rowid DESC LIMIT 5000",
+      "SELECT f.id,f.key,f.body,f.reference,r.snapshot,o.route,o.viewport,json_extract(o.detail,'$.corroborates') link,m.group_id proof FROM visitor_findings f JOIN investigations i ON f.id=i.id JOIN observations o ON f.id=o.id AND f.seq=o.seq JOIN proof_members m ON m.investigation=f.id LEFT JOIN report_reviews r ON f.id=r.id AND f.key=r.key WHERE json_extract(i.scope,'$.site.origin') IN (SELECT value FROM json_each(?)) AND i.demo=0 ORDER BY f.rowid DESC LIMIT 5000",
     )
-    .all(target)
+    .all(JSON.stringify(policy().addresses(target)))
     .flatMap((v) => {
       const review = JSON.parse(v.snapshot || '{}')
       if (review.decision === 'dismissed') return []

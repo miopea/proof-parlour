@@ -231,7 +231,7 @@ function studioMatch(row, site) {
   return row.state === 'imported'
     ? origin === site.target
     : row.state === 'closed' &&
-        origin === site.origin &&
+        policy().current(origin) === site.origin &&
         !!process.env.PROOF_STAFF_STUDIO &&
         !!process.env.PROOF_STAFF_ADAPTER
 }
@@ -254,9 +254,9 @@ function matchingReceipt(db, row, draft) {
     .prepare(
       `SELECT f.reference,f.body,r.snapshot FROM visitor_findings f
     JOIN investigations i ON i.id=f.id LEFT JOIN report_reviews r ON f.id=r.id AND f.key=r.key
-    WHERE f.reference IS NOT NULL AND json_extract(i.scope,'$.site.origin')=?`,
+    WHERE f.reference IS NOT NULL AND json_extract(i.scope,'$.site.origin') IN (SELECT value FROM json_each(?))`,
     )
-    .all(JSON.parse(row.scope).site.origin)
+    .all(JSON.stringify(policy().addresses(JSON.parse(row.scope).site.origin)))
     .find((v) => {
       if (
         new RegExp('(?:report +|#)' + v.reference + '(?![0-9])', 'i').test(
@@ -355,7 +355,7 @@ function preview(db, row, s) {
   if (
     !existing &&
     row.state !== 'imported' &&
-    (origin !== site.origin ||
+    (origin !== policy().current(site.origin) ||
       route !== row.route ||
       (!codeOnly && language !== row.language))
   )
@@ -552,6 +552,7 @@ function verificationQueue(db, refresh, source) {
     return { updated, skipped: rows.length - updated }
   }
   if (refresh) return { updated, skipped: rows.length }
+  const here = policy()
   const past = db.prepare(
     "SELECT h.snapshot FROM report_history h WHERE h.id=? AND h.key=? AND h.action IN ('verification verdict','verification blocked','verification correction') AND NOT EXISTS (SELECT 1 FROM report_history c WHERE c.id=h.id AND c.key=h.key AND c.action='verification correction' AND json_extract(c.snapshot,'$.verification.supersedes')=h.version) ORDER BY h.version DESC",
   )
@@ -570,7 +571,7 @@ function verificationQueue(db, refresh, source) {
         originalRoute: r.route,
         originalEvidence: scope.tool ? r.focus : undefined,
         persona: scope.tool ? null : scope.persona,
-        page: s.page,
+        page: { ...s.page, origin: here.current(s.page.origin) },
         draft: s.draft,
         remote: s.remote,
         checked: s.checked,
@@ -1277,6 +1278,7 @@ export function reporting(db, input, source) {
       )
       return { text: x.text, version: x.version + 1 }
     }
+    const here = policy()
     if (x.action === 'bulk-review') {
       check(
         new Set(x.items.map((i) => i.id + ':' + i.key)).size === x.items.length,
@@ -1388,6 +1390,7 @@ export function reporting(db, input, source) {
               language: row.language,
             },
           }
+      s.page.origin = here.current(s.page.origin)
       // Suggest only canonical app paths for bound imports. Keep the evidence immutable.
       const profile = studioSite()
       if (

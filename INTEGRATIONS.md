@@ -71,6 +71,7 @@ proofparlour --project library explore organization install /home/me/example-set
 
 - **hosts** covers each host and its subdomains. Reports for those sites may go only to the listed **destinations**: local, swarm, jira, custom (GitHub Issues or HTTP) or the key of your reporting tool. New proofs of those sites must use a listed destination too.
 - **paths** decides which application owns a page. The longest match wins and **exact** pages win over any path. Set **plain** to accept only lower-case addresses.
+- **formerly** lists addresses the site had before, for example `["https://old.example.org"]`. Use it when a site moves to a new address. Reports saved under a former address then show the new one, keep their number and status, are found as duplicates and can be checked again at the new address. Nothing is sent again. An approval given before the move must be given again, because the page address in the preview changed. Versions without this setting refuse a file that uses it.
 - **languages** lists address prefixes, such as /fr, that show the same page in another language.
 - **reportingTool** sets the name shown in Studio and the key stored with saved records. Choose the key once. Changing it later hides existing records from Studio.
 - **instructions** is read by your coding agent when it plans a proof.
