@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { parse } from 'parse5'
 import { createHash, randomUUID } from 'node:crypto'
+import { policy } from './policy.mjs'
 import { discover } from '../discovery.ts'
 import { publicationPath, publicationOrigin } from '../publication.ts'
 const id = z.string().uuid(),
@@ -247,7 +248,7 @@ function plan(db, x) {
       .prepare('select origin from publication_plans where id=?')
       .get(x.previous)
     check(
-      old?.origin === x.site.origin,
+      policy().current(old?.origin) === policy().current(x.site.origin),
       'Choose an earlier inventory for this origin',
     )
     for (const row of db

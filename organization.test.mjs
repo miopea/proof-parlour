@@ -18,6 +18,7 @@ import { deliver } from './workers/staff.mjs'
 import { destinations } from './workers/destinations.mjs'
 import { swarm } from './workers/swarm.mjs'
 import { linkedSites } from './workers/staff-profiles.mjs'
+import { reporting } from './workers/reporting.mjs'
 
 const origin = 'https://www.example.org'
 const example = {
@@ -346,5 +347,170 @@ test('every way out refuses when the settings are missing', async (t) => {
       /Install them again/,
     )
   assert.ok(deliver(db, packet(sites.other), ['create'], '').approval)
+  assert.throws(() => readFileSync(join(s.root, 'called')))
+})
+
+test('a site that moved keeps its reports, their numbers and their checks', (t) => {
+  const s = setup(t)
+  const old = 'https://old.example.org'
+  const moved = structuredClone(example)
+  for (const { sites } of Object.values(moved.apps)) sites[0].formerly = [old]
+  const write = (o) => writeFileSync(s.source, JSON.stringify(o))
+  for (const formerly of [[origin], ['https://old.other.net'], ['old']]) {
+    const wrong = structuredClone(moved)
+    wrong.apps.site.sites[0].formerly = formerly
+    write(wrong)
+    assert.throws(() => organization(s.db, ['install', s.source]))
+  }
+  const split = structuredClone(moved)
+  split.apps.shop.sites[0].origin = 'https://shop.example.org'
+  write(split)
+  assert.throws(() => organization(s.db, ['install', s.source]), /former/)
+
+  const saved = {
+    PROOF_DB: s.db,
+    PROOF_STAFF_ADAPTER: join(s.root, 'adapter'),
+    PROOF_STAFF_STUDIO: JSON.stringify({
+      app: 'site',
+      origin,
+      prefix: '',
+      target: 'example-site',
+      language: 'en',
+    }),
+  }
+  const before = { ...process.env }
+  t.after(() => {
+    for (const k of Object.keys(saved))
+      if (before[k] === undefined) delete process.env[k]
+      else process.env[k] = before[k]
+  })
+  Object.assign(process.env, saved)
+  // Reading, previewing and starting a check must never run the adapter.
+  writeFileSync(
+    saved.PROOF_STAFF_ADAPTER,
+    `#!/bin/sh\ntouch ${s.root}/called\n`,
+    {
+      mode: 0o700,
+    },
+  )
+  const db = new DatabaseSync(s.db)
+  t.after(() => db.close())
+  db.exec(
+    'CREATE TABLE investigations(id,scope,demo,state);CREATE TABLE observations(id,seq,route,language,viewport,focus,detail);CREATE TABLE visitor_findings(id,key,seq,body,reference);CREATE TABLE report_reviews(id,key,version,snapshot,PRIMARY KEY(id,key));CREATE TABLE report_history(id,key,version,action,source,at,snapshot);CREATE TABLE proof_assignments(id,phase,mode,note,updated);CREATE TABLE proof_members(group_id,investigation);CREATE TABLE verification_members(assignment,id,key,status,version,build);CREATE TABLE staff_events(event TEXT PRIMARY KEY,key TEXT,operation TEXT,state TEXT,reference TEXT,at INTEGER)',
+  )
+  const add = (table, ...v) =>
+    db
+      .prepare(`INSERT INTO ${table} VALUES(${v.map(() => '?').join(',')})`)
+      .run(...v)
+  const [run, repeat, proof, check] = [1, 2, 3, 4].map(() => randomUUID())
+  const [filed, draft, again] = ['a', 'b', 'c'].map((c) => c.repeat(64))
+  const body = (title) => ({
+    title,
+    kind: 'defect',
+    confidence: 'high',
+    severity: 'medium',
+    observed: 'Seen',
+    expected: 'Expected',
+    steps: 'Open news',
+  })
+  const scope = (site) =>
+    JSON.stringify({
+      site: { origin: site, build: 'b1' },
+      persona: 'visitor',
+      destination: 'team-reports',
+    })
+  add('proof_assignments', proof, 'finished', 'review', '', 0)
+  add('proof_assignments', check, 'active', 'review', '', 0)
+  const find = (id, seq, key, title, reference, site, more) => {
+    add('observations', id, seq, '/news', 'en', 'desktop', '', '{}')
+    add(
+      'visitor_findings',
+      id,
+      key,
+      seq,
+      JSON.stringify(body(title)),
+      reference,
+    )
+    add(
+      'report_reviews',
+      id,
+      key,
+      1,
+      JSON.stringify({
+        draft: body(title),
+        note: '',
+        page: { origin: site, route: '/news', language: 'en' },
+        ...more,
+      }),
+    )
+  }
+  for (const [id, site] of [
+    [run, old],
+    [repeat, origin],
+  ]) {
+    add('investigations', id, scope(site), 0, 'closed')
+    add('proof_members', proof, id)
+  }
+  find(run, 1, filed, 'Missing heading', '41', old, {
+    decision: 'approved',
+    checked: Math.floor(Date.now() / 1000),
+    remote: {
+      reference: '41',
+      status: 'live',
+      question: null,
+      canReportFailure: true,
+      deployment: 'b2',
+    },
+  })
+  find(run, 2, draft, 'Broken help link', null, old, { decision: 'approved' })
+  find(repeat, 1, again, 'Missing heading', null, origin, {
+    decision: 'approved',
+  })
+  add('verification_members', check, run, filed, 'Ready to retest', 1, null)
+
+  const list = (id) => reporting(db, { action: 'list', id }, 'studio').items
+  const at = (id, key) => list(id).find((i) => i.key === key)
+  const begin = (address) =>
+    reporting(
+      db,
+      {
+        action: 'begin-check',
+        id: run,
+        key: filed,
+        version: 1,
+        origin: address,
+        role: 'visitor',
+        build: 'b2',
+        buildSource: 'Version page',
+      },
+      'cli',
+    )
+  // Before the settings name the former address, the report is held, not lost.
+  write(example)
+  organization(s.db, ['install', s.source])
+  assert.match(at(run, draft).plan.blocked, /outside site/)
+  assert.throws(() => begin(origin), /Wrong environment/)
+  const events = db.prepare('SELECT count(*) n FROM staff_events')
+
+  write(moved)
+  organization(s.db, ['install', s.source])
+  assert.deepEqual(
+    [old, origin, 'https://else.example.org'].map(policy(s.db).current),
+    [origin, origin, 'https://else.example.org'],
+  )
+  const open = at(run, draft)
+  assert.equal(open.page.origin, origin)
+  assert.equal(open.plan.blocked, undefined)
+  assert.ok(open.plan.token)
+  assert.equal(at(run, filed).reference, '41')
+  assert.equal(at(repeat, again).duplicate, '41')
+  const queued = reporting(db, { action: 'queue' }, 'cli').items
+  assert.deepEqual(
+    queued.map((i) => [i.reference, i.page.origin]),
+    [['41', origin]],
+  )
+  assert.throws(() => begin(old), /Wrong environment/)
+  assert.equal(begin(origin).check.origin, origin)
+  assert.equal(events.get().n, 0)
   assert.throws(() => readFileSync(join(s.root, 'called')))
 })

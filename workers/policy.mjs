@@ -36,6 +36,11 @@ const settings = z.strictObject({
             origin: z.string().regex(/^https:\/\/[a-z0-9.-]+$/),
             prefix: z.string().regex(/^(\/[a-z0-9_-]+)*$/),
             target: name,
+            // Addresses this site had before. Saved reports from them belong to this site.
+            formerly: z
+              .array(z.string().regex(/^https:\/\/[a-z0-9.-]+$/))
+              .max(10)
+              .default([]),
             // Address prefixes such as /fr that lead to the same page in another language.
             languages: z
               .array(z.string().regex(/^[a-z]{2,3}$/))
@@ -73,6 +78,18 @@ function parse(text) {
     for (const { origin } of sites)
       if (!covers(s.hosts, origin))
         throw Error('List the host of every site in the settings file')
+  const sites = Object.values(s.apps).flatMap((a) => a.sites)
+  for (const { origin, formerly } of sites)
+    for (const old of formerly)
+      if (
+        !covers(s.hosts, old) ||
+        sites.some(
+          (x) =>
+            x.origin === old ||
+            (x.formerly.includes(old) && x.origin !== origin),
+        )
+      )
+        throw Error('Check the former addresses in the settings file')
   const known = ['local', 'swarm', 'jira', 'custom', s.reportingTool.key]
   if (
     known.indexOf(s.reportingTool.key) !== 4 ||
@@ -178,6 +195,7 @@ function owner(apps, app, route) {
 }
 export function policy(database = process.env.PROOF_DB) {
   const { settings: s, hosts, targets, unknown } = load(database)
+  const moved = Object.values(s?.apps ?? {}).flatMap((a) => a.sites)
   // A report that names no site is covered as soon as any site is.
   const covered = (site) =>
     unknown ||
@@ -197,6 +215,16 @@ export function policy(database = process.env.PROOF_DB) {
           x.prefix === site.prefix &&
           x.target === site.target,
       ),
+    // Where a page saved under a former address is now.
+    current: (address) =>
+      moved.find((x) => x.formerly.includes(address))?.origin ?? address,
+    // Every address, past and present, of the same site.
+    addresses: (address) => [
+      address,
+      ...moved
+        .filter((x) => x.origin === address || x.formerly.includes(address))
+        .flatMap((x) => [x.origin, ...x.formerly]),
+    ],
     accepts(app, route) {
       if (
         !s ||
