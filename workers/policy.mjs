@@ -24,7 +24,10 @@ const settings = z.strictObject({
   version: z.literal(1),
   id: name,
   // The tool where an organization's own staff report problems. Saved records keep the key.
-  reportingTool: tool,
+  // textLimit is the longest report text that tool accepts, attribution included.
+  reportingTool: tool.extend({
+    textLimit: z.number().int().min(500).max(5000).optional(),
+  }),
   hosts: z.array(host).min(1).max(50),
   destinations: z.array(name).min(1),
   apps: z.record(
@@ -163,8 +166,9 @@ function load(database) {
   return out
 }
 // Read once for each command. A missing settings file keeps the name and key from the lock.
-export const { key: TOOL, name: TOOL_NAME } = load(process.env.PROOF_DB)
-  .tool ?? {
+const loaded = load(process.env.PROOF_DB)
+export const TEXT_LIMIT = loaded.settings?.reportingTool.textLimit ?? 500
+export const { key: TOOL, name: TOOL_NAME } = loaded.tool ?? {
   key: 'team-reports',
   name: 'Team Reports',
 }
@@ -293,7 +297,8 @@ export function organization(database, [action = 'status', source] = []) {
         sha256: digest(text),
         hosts: s.hosts,
         targets: [...new Set(targetsOf(s))],
-        tool: s.reportingTool,
+        // Only the name and key: earlier versions read this file too.
+        tool: { key: s.reportingTool.key, name: s.reportingTool.name },
       }),
     )
     write(join(dir, 'organization.json'), text)

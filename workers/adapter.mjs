@@ -71,7 +71,7 @@ async function call() {
       if (action === 'catalog') {
         const { monitored } = await import('./connections.mjs')
         const { configuredTargets } = await import('./swarm.mjs')
-        const { TOOL, TOOL_NAME } = await import('./policy.mjs')
+        const { TEXT_LIMIT, TOOL, TOOL_NAME } = await import('./policy.mjs')
         let swarmTargets
         try {
           swarmTargets = configuredTargets(
@@ -111,7 +111,7 @@ async function call() {
         }
         return {
           ...result,
-          reportingTool: { key: TOOL, name: TOOL_NAME },
+          reportingTool: { key: TOOL, name: TOOL_NAME, textLimit: TEXT_LIMIT },
           ticketProviders,
           staffSites,
           staffError,

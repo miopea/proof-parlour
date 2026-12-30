@@ -3396,7 +3396,9 @@ function ReviewEditor({
                 ].join(' · ')}
           </p>
           <pre>{plan.text}</pre>
-          <p>{plan.text.length}/500 characters</p>
+          <p>
+            {plan.text.length}/{i.reference ? 500 : tool.textLimit} characters
+          </p>
           {plan.blocked ? (
             <p>{plan.blocked}</p>
           ) : plan.authorized ? (
@@ -4657,6 +4659,32 @@ function StaffDesk({ family }: { family: Assignment[] }) {
       },
     }
   }
+  // The text a draft had before it was shortened, with the instructions it has now.
+  const longer = (i: DeskRow, row: DeskRow) =>
+    withInstruction(
+      {
+        ...row,
+        draft: {
+          ...row.draft,
+          title: i.beforeShorten!.title,
+          observed: i.beforeShorten!.observed,
+          expected: i.beforeShorten!.expected,
+          steps: splitSteps(i.beforeShorten!.steps)[0],
+        },
+      },
+      splitSteps(row.draft.steps)[1],
+    )
+  const longerFits = (i: DeskRow) => {
+    if (!i.beforeShorten || !i.plan.text) return false
+    const row = current(i),
+      next = longer(i, row).draft
+    const size = (d: ReportDraft) =>
+      d.title.length + d.observed.length + d.expected.length + d.steps.length
+    return (
+      size(next) > size(row.draft) &&
+      i.plan.text.length + size(next) - size(i.draft) <= tool.textLimit
+    )
+  }
   const local = family.filter(
     (a) => a.mode === 'local' && a.members.some((m) => m.findings > 0),
   )
@@ -5163,11 +5191,11 @@ function StaffDesk({ family }: { family: Assignment[] }) {
           0,
         )
       : 0
-    if (length > 500)
+    if (length > tool.textLimit)
       return (
         'Shorten by ' +
-        (length - 500) +
-        ' characters to fit the 500-character limit.'
+        (length - tool.textLimit) +
+        ` characters to fit the ${tool.textLimit}-character limit.`
       )
     if (
       fields.some((k) =>
@@ -5194,7 +5222,7 @@ function StaffDesk({ family }: { family: Assignment[] }) {
       return 'Approved locally. Review the preview before sending.'
     return (
       i.plan.blocked ||
-      (i.beforeShorten
+      (i.beforeShorten && fields.some((k) => i.beforeShorten![k] !== i.draft[k])
         ? `Shortened for ${tool.name}. Compare the earlier draft, then approve locally.`
         : 'Review the text and location, then approve locally.')
     )
@@ -6766,7 +6794,9 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                         </p>
                       </details>
                       {rows.some(
-                        (i) => eligible(i) && (i.plan.text?.length ?? 0) > 500,
+                        (i) =>
+                          eligible(i) &&
+                          (i.plan.text?.length ?? 0) > tool.textLimit,
                       ) && (
                         <details>
                           <summary>
@@ -7593,6 +7623,14 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                                   <p>{i.beforeShorten.observed}</p>
                                   <p>Expected · {i.beforeShorten.expected}</p>
                                   <p>Steps · {i.beforeShorten.steps}</p>
+                                  {eligible(i) && longerFits(i) && (
+                                    <button
+                                      className="light"
+                                      onClick={() => update(longer(i, r))}
+                                    >
+                                      Use the earlier, longer text
+                                    </button>
+                                  )}
                                 </details>
                               )}
                               {!i.reference &&
@@ -7757,7 +7795,8 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                                             i.draft[k].length,
                                           0,
                                         )}{' '}
-                                      / 500 characters including attribution
+                                      / {tool.textLimit} characters including
+                                      attribution
                                     </p>
                                   )}
                                   {labelFor(i) !== i.draft.title &&
@@ -7798,9 +7837,9 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                                     </label>
                                     <div>
                                       <p>
-                                        Included after Steps in the
-                                        500-character report. Check the final
-                                        text before sending.
+                                        Included after Steps in the{' '}
+                                        {tool.textLimit}-character report. Check
+                                        the final text before sending.
                                       </p>
                                       <button
                                         className="light"
