@@ -1,0 +1,135 @@
+# Prepares a release for the owner to publish. It is off until the owner sets the
+# repository variables RELEASES_ENABLED (true) and PROOF_RELEASE_KEY, and creates the
+# "release" environment with a required reviewer and the secret PROOF_SIGNING_KEY.
+# Only the signing job can read the key. It runs no dependency and no build.
+name: Release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: release
+jobs:
+  package:
+    if: vars.RELEASES_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    strategy:
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: Build the package
+        env:
+          PROOF_RELEASE_KEY: ${{ vars.PROOF_RELEASE_KEY }}
+        run: |
+          rustup default stable
+          npm ci --ignore-scripts
+          export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/src"
+          npm run build:native
+          node package-release.mjs ${{ matrix.arch }} target/release/proofparlour "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: package-${{ matrix.arch }}
+          path: ${{ runner.temp }}/release
+          retention-days: 3
+  sign:
+    needs: package
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: package-x64
+          path: ${{ runner.temp }}/release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: package-arm64
+          path: ${{ runner.temp }}/release
+      - name: Sign
+        env:
+          PROOF_SIGNING_KEY: ${{ secrets.PROOF_SIGNING_KEY }}
+          PROOF_RELEASE_KEY: ${{ vars.PROOF_RELEASE_KEY }}
+          PROOF_RELEASES: https://github.com/${{ github.repository }}/releases/download
+        run: |
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/key"' EXIT
+          printf '%s\n' "$PROOF_SIGNING_KEY" >"$RUNNER_TEMP/key"
+          unset PROOF_SIGNING_KEY
+          PROOF_SIGNING_KEY_FILE="$RUNNER_TEMP/key" node sign-release.mjs "$RUNNER_TEMP/release"
+          node check-release.mjs "$RUNNER_TEMP/release" "$GITHUB_SHA"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-release
+          path: ${{ runner.temp }}/release
+          retention-days: 3
+  try:
+    needs: sign
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: signed-release
+          path: release
+      - name: Install, check and remove
+        run: |
+          sh release/install.sh --from release --yes --no-path
+          "$HOME/.local/bin/proofparlour" doctor
+          # As a new user: no browser and no settings from anywhere else.
+          test ! -e "$HOME/.cache/ms-playwright"
+          "$HOME/.local/share/proofparlour/current/runtime/bin/node" sample-check.mjs "$HOME/.local/bin/proofparlour"
+          "$HOME/.local/bin/proofparlour" update --from "$PWD/release" --prerelease --yes
+          "$HOME/.local/bin/proofparlour" uninstall --yes
+  draft:
+    needs: try
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: signed-release
+          path: release
+      - name: Check the signature and every file
+        env:
+          PROOF_RELEASE_KEY: ${{ vars.PROOF_RELEASE_KEY }}
+          PROOF_RELEASES: https://github.com/${{ github.repository }}/releases/download
+        run: node check-release.mjs release "$GITHUB_SHA"
+      - name: Prepare a draft that only the owner can publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version release/release-manifest.json)
+          case $version in
+            *-*) kind=--prerelease; notes="A test version. Install it with the command in the README, then tell us how it went with the installation report form." ;;
+            *) kind=--latest; notes="Install with the command in the README." ;;
+          esac
+          gh release create "v$version" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --draft "$kind" --title "The Proof Parlour $version" --notes "$notes"

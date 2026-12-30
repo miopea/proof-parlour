@@ -74,7 +74,7 @@ For approved public same-site link checks, use ./parlour explore link-preview wi
 
 When link checks are approved, include linkLimit alongside links in the progress budget, for example {"loads":18,"limit":100,"links":6,"linkLimit":30,"estimate":90}. Preserve cumulative counts from the current proof when resuming, unless the operator approves a separate budget. Subtract attempted checks before the next link-preview. Report a forecast only when you can estimate the remaining journeys. Check the remaining allowance before each batch. Pause only the affected work when its allowance is exhausted and name the additional work needed. Never treat an absent allowance as permission.
 
-Direct the operator to Review for outstanding decisions. Code evidence can be kept locally, copied for developer review, dismissed or restored. No external handoff is implicit. A stopped Team Reports submission needs renewed selection and confirmation. Never resume it automatically.
+Direct the operator to Review for outstanding decisions. Code evidence can be kept locally, copied for developer review, dismissed or restored. No external handoff is implicit. A stopped Issue Reporting submission needs renewed selection and confirmation. Never resume it automatically.
 
 ### Keep independent browser activity visible
 

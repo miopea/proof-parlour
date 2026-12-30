@@ -4,6 +4,7 @@ import { join, dirname, basename } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { policy } from './policy.mjs'
+import { credential, held, secret } from './integrations.mjs'
 
 const hash = (x) => createHash('sha256').update(JSON.stringify(x)).digest('hex')
 const identity = z.string().regex(/^[a-zA-Z0-9._:-]{1,128}$/)
@@ -28,7 +29,8 @@ const input = z.strictObject({
 const settings = z.object({
   endpoint: z.string().url(),
   integration: identity,
-  token: z.string().min(32),
+  token: z.string().min(32).optional(),
+  credential: credential.optional(),
   targets: z.array(
     z.object({
       app: identity,
@@ -83,7 +85,7 @@ function matchesFor(rows) {
     return [...related]
   }
 }
-async function call(c, name, args) {
+async function request(c, method, params) {
   const res = await fetch(c.endpoint, {
     method: 'POST',
     signal: AbortSignal.timeout(7500),
@@ -96,12 +98,18 @@ async function call(c, name, args) {
     body: JSON.stringify({
       jsonrpc: '2.0',
       id: 1,
-      method: 'tools/call',
-      params: { name, arguments: args },
+      method,
+      params,
     }),
   })
+  if ([401, 403].includes(res.status))
+    throw Object.assign(Error('Refused'), { refused: true })
   if (!res.ok) throw Error('Unavailable')
-  const data = (await res.json()).result?.structuredContent
+  return (await res.json()).result
+}
+async function call(c, name, args) {
+  const data = (await request(c, 'tools/call', { name, arguments: args }))
+    ?.structuredContent
   if (!data?.ok) throw Error('No receipt')
   return data
 }
@@ -181,9 +189,7 @@ function readRows(db, assignment) {
       ]
     })
 }
-export function configuredTargets(home, allowed) {
-  const file = join(dirname(dirname(dirname(home))), 'swarm.json')
-  if (!existsSync(file)) return {}
+function connection(file) {
   check(
     realpathSync(file) === file && !(statSync(file).mode & 0o077),
     'Protect Swarm settings',
@@ -194,8 +200,63 @@ export function configuredTargets(home, allowed) {
     u.protocol === 'https:' ||
       (u.protocol === 'http:' &&
         ['127.0.0.1', 'localhost'].includes(u.hostname)),
-    'Check Swarm endpoint',
+    'Require HTTPS or loopback',
   )
+  check(!c.token !== !c.credential, 'Give Swarm one token or one credential')
+  return { ...c, host: u.host }
+}
+const settingsFile = (path) =>
+  join(dirname(dirname(dirname(path))), 'swarm.json')
+export function swarmStatus(path) {
+  const file = settingsFile(path)
+  if (!existsSync(file)) return
+  try {
+    const c = connection(file)
+    const targets = c.targets.filter((t) =>
+      t.projects.includes(basename(dirname(path))),
+    )
+    if (!targets.length) return
+    let ready = !!c.token
+    try {
+      ready ||= !!secret(c.credential, dirname(file))
+    } catch {}
+    return {
+      label: targets.map((t) => t.label).join(', ') + ' · ' + c.host,
+      credential: ready,
+    }
+  } catch {
+    return { error: true }
+  }
+}
+// Lists what the connection may do. It creates and reads no tasks.
+export async function checkSwarm(path) {
+  const file = settingsFile(path),
+    c = connection(file)
+  c.token ??= secret(c.credential, dirname(file))
+  try {
+    const names = (await request(c, 'tools/list', {}))?.tools?.map(
+      (t) => t.name,
+    )
+    return ['ops_submit_ticket', 'ops_ticket_progress'].every((n) =>
+      names?.includes(n),
+    )
+      ? {
+          ok: true,
+          message: 'Swarm accepted the token for drafts and their progress.',
+        }
+      : {
+          ok: false,
+          message: 'This token does not allow drafts and their progress.',
+        }
+  } catch (e) {
+    if (e.refused) return { ok: false, message: 'Swarm refused this token.' }
+    throw e
+  }
+}
+export function configuredTargets(home, allowed) {
+  const file = settingsFile(home)
+  if (!existsSync(file)) return {}
+  const c = connection(file)
   return Object.fromEntries(
     allowed
       .map((key) => [
@@ -225,18 +286,8 @@ export async function swarm(path, raw, source) {
   const file = join(base, 'swarm.json')
   const unavailable = { targets: [], items: [] }
   if (!existsSync(file) && x.action === 'list') return unavailable
-  check(
-    realpathSync(file) === file && !(statSync(file).mode & 0o077),
-    'Protect Swarm settings',
-  )
-  const c = settings.parse(JSON.parse(readFileSync(file, 'utf8')))
-  const u = new URL(c.endpoint)
-  check(
-    u.protocol === 'https:' ||
-      (u.protocol === 'http:' &&
-        ['127.0.0.1', 'localhost'].includes(u.hostname)),
-    'Require HTTPS or loopback',
-  )
+  const c = connection(file)
+  const off = held(path, 'swarm')
   const targets = c.targets
     .filter((t) => t.projects.includes(project))
     .map(({ app, label, board }) => ({
@@ -350,8 +401,15 @@ export async function swarm(path, raw, source) {
       return {
         targets,
         app,
-        items: items.map(({ args, original, ...item }) => item),
+        host: c.host,
+        off: off || undefined,
+        items: items.map(({ args, original, ...item }) => ({
+          ...item,
+          blocked: item.blocked || !!off,
+          retry: item.retry && !off,
+        })),
       }
+    check(!off, off + ' Nothing sent.')
     if (x.action === 'revise') {
       const edit = x.revision
       const r = items.find((i) => i.id === edit?.id)
@@ -415,6 +473,8 @@ export async function swarm(path, raw, source) {
       x.assignment,
       selected.map((r) => [r.id, r.version, r.revision, r.args]),
     ])
+    if (x.action !== 'preview')
+      c.token ??= secret(c.credential, dirname(file))
     if (x.action === 'sync') {
       check(
         selected.every((r) => r.task),
@@ -467,7 +527,7 @@ export async function swarm(path, raw, source) {
         digest,
         source,
       )
-      return { approval, app, items: selected.map((r) => r.args) }
+      return { approval, app, host: c.host, items: selected.map((r) => r.args) }
     }
     ledger.exec('BEGIN IMMEDIATE')
     try {

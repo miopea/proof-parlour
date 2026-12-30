@@ -4,10 +4,11 @@ import {
   ProjectPicker,
   display,
   owner,
+  showNames,
   visible,
   type Catalog,
 } from './catalog'
-import { tool } from './tool'
+import { tasks, tool } from './tool'
 import { Copy } from './copy'
 import React, { useState, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -319,7 +320,11 @@ async function api<T = unknown>(
     )
   }
   const result = await response.json()
-  if (result?.reportingTool) Object.assign(tool, result.reportingTool)
+  if (result?.reportingTool) {
+    tool.key = result.reportingTool.key
+    tool.base = result.reportingTool.name
+    tool.textLimit = result.reportingTool.textLimit
+  }
   return result
 }
 function Owl({ mood }: { mood: string }) {
@@ -356,6 +361,15 @@ function Menu({ active }: { active: string }) {
   )
 }
 function reportLabel(c: Catalog | undefined, project: string) {
+  const set = c?.integrations?.[project]
+  if (set && !(set.issues.automatic && set.tasks.automatic)) {
+    const on = [set.issues, set.tasks].filter((k) => k.enabled)
+    return (
+      on
+        .map((k) => k.name + (k.connected ? '' : ' setup required'))
+        .join(' · ') || 'Local review'
+    )
+  }
   const dest = owner(c, project)?.destination
   if (dest === tool.key)
     return c?.connections?.includes(project)
@@ -2092,7 +2106,7 @@ function ProofOverview({
           <span>
             {(
               {
-                swarm: 'Swarm drafts',
+                swarm: tasks.name + ' drafts',
                 jira: 'Jira drafts',
                 [tool.key]: tool.name,
                 local: 'Local review',
@@ -2663,8 +2677,10 @@ function VerifyFixes({
   refs,
   passes = [],
   storage,
+  development = false,
 }: {
   destination: string
+  development?: boolean
   refs: string[]
   passes?: string[]
   storage?: string
@@ -2674,9 +2690,7 @@ function VerifyFixes({
   const ids = [
     ...new Set(
       refs.filter((id) =>
-        destination === tool.name
-          ? /^[1-9][0-9]*$/.test(id)
-          : /^[a-zA-Z0-9_-]+$/.test(id),
+        !development ? /^[1-9][0-9]*$/.test(id) : /^[a-zA-Z0-9_-]+$/.test(id),
       ),
     ),
   ]
@@ -3480,6 +3494,8 @@ type Ticket = {
   }
 }
 type Board = {
+  host?: string
+  off?: string
   app: string
   targets: { app: string; label: string; board?: string }[]
   items: Ticket[]
@@ -3536,7 +3552,7 @@ function SwarmReview({
         if (alive) setBoard(b)
       })
       .catch(() => {
-        if (alive) notify('Could not check the Swarm connection.')
+        if (alive) notify(`Could not check the ${tasks.name} connection.`)
       })
     return () => {
       alive = false
@@ -3555,10 +3571,13 @@ function SwarmReview({
           them.
         </p>
       )
-    if (!board && !message) return <p role="status">Checking Swarm setup…</p>
+    if (!board && !message)
+      return <p role="status">Checking {tasks.name} setup…</p>
     return (
       <div className="swarmReview">
-        <strong>{message || 'Swarm is not connected to this proof'}</strong>
+        <strong>
+          {message || `${tasks.name} is not connected to this proof`}
+        </strong>
         <p>
           Findings are saved locally.{' '}
           {message ? (
@@ -3577,7 +3596,7 @@ function SwarmReview({
           repos={profile?.repositories || []}
         />
         <button className="light" onClick={() => retry((n) => n + 1)}>
-          Check Swarm connection
+          Check {tasks.name} connection
         </button>
       </div>
     )
@@ -3737,7 +3756,7 @@ function SwarmReview({
               confirmed +
               ' of ' +
               ids.length +
-              ' submitted to Swarm for ' +
+              ` submitted to ${tasks.name} for ` +
               target.label +
               '. ' +
               (missing
@@ -3761,7 +3780,7 @@ function SwarmReview({
           note = r.failed.length
             ? r.failed.length +
               ' status checks failed. Previous values retained.'
-            : 'Swarm statuses refreshed.'
+            : `${tasks.name} statuses refreshed.`
         }
         const data = await request<Board>('list', { app })
         setBoard(data)
@@ -3783,18 +3802,23 @@ function SwarmReview({
     <div className="swarmReview">
       <button type="button" aria-expanded={open} onClick={() => expand(!open)}>
         {open
-          ? 'Close Swarm review'
+          ? `Close ${tasks.name} review`
           : eligible.length
-            ? 'Send to Swarm'
+            ? `Send to ${tasks.name}`
             : filed.length
-              ? 'View Swarm receipts'
+              ? `View ${tasks.name} receipts`
               : 'Review findings'}
       </button>
       <span>
         {' '}
-        {target.label} · {filed.length} submitted to Swarm · {eligible.length}{' '}
-        eligible · {queue.length} ready to verify
+        {target.label} · {filed.length} submitted to {tasks.name} ·{' '}
+        {eligible.length} eligible · {queue.length} ready to verify
       </span>
+      {board.off && (
+        <p role="status">
+          {board.off} Receipts stay readable. Nothing is sent or refreshed.
+        </p>
+      )}
       <div
         ref={notice}
         role="status"
@@ -3805,31 +3829,34 @@ function SwarmReview({
         {sending
           ? 'Submitting ' +
             ids.length +
-            ' to Swarm for ' +
+            ` to ${tasks.name} for ` +
             target.label +
             '… Waiting for receipts.'
           : busy
-            ? 'Working with Swarm…'
+            ? `Working with ${tasks.name}…`
             : message}
       </div>
       {!busy && !approval && (
         <VerifyFixes
           storage={project}
-          destination="Swarm"
+          development
+          destination={
+            tasks.name === 'Swarm' ? 'Swarm' : tasks.name + ' (Swarm)'
+          }
           passes={passes}
           refs={filed.map((r) => r.task!)}
         />
       )}
       {open && (
         <fieldset disabled={busy}>
-          <legend>Review Swarm drafts</legend>
+          <legend>Review {tasks.name} drafts</legend>
           {!approval && (
             <div className="queueWorkspace">
               {family.length > 1 && (
                 <div
                   className="line"
                   role="group"
-                  aria-label="Filter Swarm passes"
+                  aria-label={`Filter ${tasks.name} passes`}
                 >
                   {['', ...passes].map((v, i) => (
                     <button
@@ -3884,7 +3911,7 @@ function SwarmReview({
               <input
                 type="search"
                 placeholder="Search title, text, severity or receipt"
-                aria-label="Search Swarm findings"
+                aria-label={`Search ${tasks.name} findings`}
                 value={query}
                 onChange={(e) => {
                   resetView()
@@ -3911,19 +3938,19 @@ function SwarmReview({
             </select>
           </label>
           <p>
-            Original evidence stays read-only. Swarm receives the selected text
-            as unassigned drafts from Percy (Proof Parlour). No screenshots or
-            session files are sent.
+            Original evidence stays read-only. {tasks.name} receives the
+            selected text as unassigned drafts from Percy (Proof Parlour). No
+            screenshots or session files are sent.
           </p>
           <p>
             Duplicate checks cover this batch and Proof Parlour receipts for
             this project. Check the{' '}
             {target.board ? (
               <a href={target.board} target="_blank" rel="noreferrer">
-                Swarm board
+                {tasks.name} board
               </a>
             ) : (
-              'Swarm board'
+              `${tasks.name} board`
             )}{' '}
             for tickets filed elsewhere.
           </p>
@@ -3973,7 +4000,10 @@ function SwarmReview({
           )}
           {approval && (
             <div className="destinationCheck">
-              <b>Swarm · {target.label}</b>
+              <b>
+                {tasks.name} · {target.label}
+                {board.host ? ' · ' + board.host : ''}
+              </b>
               <span>
                 This will create unassigned development drafts. {tool.name} will
                 receive nothing.
@@ -4096,14 +4126,16 @@ function SwarmReview({
                   <p>Dismissed locally</p>
                 ) : r.task ? (
                   <p>
-                    {r.matched ? 'Existing title match · ' : 'Swarm task '}
+                    {r.matched
+                      ? 'Existing title match · '
+                      : `${tasks.name} task `}
                     {taskLink(r.task)} · {r.status?.state ?? 'Receipt saved'}{' '}
                     {r.status &&
                       ' · ' + new Date(r.status.updated).toLocaleString()}
                   </p>
                 ) : r.retry ? (
                   <p>Unconfirmed submission · retry with original ID</p>
-                ) : r.blocked ? (
+                ) : board.off ? null : r.blocked ? (
                   <p>
                     Held for private text, title length or a conflicting earlier
                     request.
@@ -4153,7 +4185,7 @@ function SwarmReview({
                   Back to selection
                 </button>
                 <button disabled={!ready} onClick={() => act('send')}>
-                  Submit {ids.length} to Swarm
+                  Submit {ids.length} to {tasks.name}
                 </button>
               </div>
             </>
@@ -8010,8 +8042,10 @@ type TicketRow = {
   report: { id: string; title: string; evidence: string }
   text: string
   blocked?: string
+  filed?: boolean
 }
 type TicketList = {
+  off?: string
   label?: string
   error?: string
   labels?: string[]
@@ -8025,6 +8059,7 @@ function TicketDesk({
   project: string
   assignments: string[]
 }) {
+  const { c } = React.useContext(CurrentCatalog)
   const [data, set] = useState<TicketList>(),
     [selected, pick] = useState<string[]>([]),
     [pending, preview] = useState<TicketList>(),
@@ -8123,15 +8158,19 @@ function TicketDesk({
   if (!data) return <p role="status">{message || 'Reading local findings…'}</p>
   if (!data.items.length) return null
   const eligible = page.filter((i) => !i.blocked)
+  const connected = !!data.label && !data.off
+  const named = c?.integrations?.[project]?.issues.customName
   return (
-    <details className="ticketDesk" open={!!data.label}>
+    <details className="ticketDesk" open={connected}>
       <summary>
-        {data.label || 'Export local findings · Markdown or JSON'}
+        {(connected && (named ? named + ' · ' : '') + data.label) ||
+          'Export local findings · Markdown or JSON'}
       </summary>
       <h3>Choose findings</h3>
       <p role="status">
         {message ||
           data.error ||
+          data.off ||
           'Choose reports to export locally. Review for sensitive content before sharing.'}
       </p>
       <fieldset disabled={busy}>
@@ -8186,7 +8225,7 @@ function TicketDesk({
               >
                 Select page ({page.length})
               </button>
-              {data.label && eligible.length !== page.length && (
+              {connected && eligible.length !== page.length && (
                 <button
                   className="light"
                   onClick={() => pick(eligible.map((i) => i.report.id))}
@@ -8211,7 +8250,7 @@ function TicketDesk({
                   Export {f === 'md' ? 'Markdown' : 'JSON'}
                 </button>
               ))}
-              {data.label && (
+              {connected && (
                 <button
                   disabled={!batch.length || batch.some((i) => !!i.blocked)}
                   onClick={() => run(false)}
@@ -8258,7 +8297,9 @@ function TicketDesk({
                     }
                   />
                   {i.report.title} · {i.report.evidence}{' '}
-                  {data.label && i.blocked && <strong> · {i.blocked}</strong>}
+                  {(connected || i.filed) && i.blocked && (
+                    <strong> · {i.blocked}</strong>
+                  )}
                 </label>
               ))}
             </div>
@@ -8309,9 +8350,31 @@ function AssignmentResults({
   const destinations = [
     ...new Set(family.map((g) => g.plan?.destination || 'local')),
   ]
+  // Once either kind is set for this project, each one shows by its own setting.
+  const set = context.c?.integrations?.[project || '']
+  const chosen = !!set && !(set.issues.automatic && set.tasks.automatic)
+  const off = (d: string) => {
+    const k = d === tool.key ? set?.issues : set?.tasks
+    return !k?.enabled || k.provider !== d
+  }
   const conflict = destinations.some(
-    (d) => d !== 'local' && preference && d !== preference,
+    (d) =>
+      d !== 'local' && (chosen ? off(d) : !!preference && d !== preference),
   )
+  const adapterOn =
+    !!set && set.issues.enabled && set.issues.provider === tool.key
+  const showTickets = chosen
+    ? !adapterOn
+    : !preference || preference === 'local'
+  // A connection that is off still shows its receipts.
+  const showSwarm = chosen
+    ? !!set.tasks.found || !off('swarm')
+    : !context.c?.ticketProviders?.[project || ''] &&
+      ![tool.key, 'jira'].includes(preference || '')
+  const showStaff = chosen
+    ? adapterOn || destinations.includes(tool.key)
+    : !context.c?.ticketProviders?.[project || ''] &&
+      !['swarm', 'jira'].includes(preference || '')
   function download() {
     const link = document.createElement('a')
     link.download = 'proof-' + short(group.id) + '.txt'
@@ -8366,16 +8429,17 @@ function AssignmentResults({
       )}
       {conflict && (
         <div className="deskReason" role="status">
-          This proof was prepared for {destinations.join(', ')}. The project
-          preference is now {preference}. Existing receipts stay with their
-          original destination.{' '}
+          {chosen
+            ? 'This proof was prepared for a connection that is turned off or has changed.'
+            : `This proof was prepared for ${destinations.join(', ')}. The project preference is now ${preference}.`}{' '}
+          Existing receipts stay with their original destination.{' '}
           <a href="#settings">Review access in Settings</a>
         </div>
       )}
       {writable &&
         project &&
         !conflict &&
-        (!preference || preference === 'local') &&
+        showTickets &&
         family.every(
           (g) =>
             ['finished', 'limited'].includes(g.phase) &&
@@ -8387,17 +8451,16 @@ function AssignmentResults({
             assignments={family.map((g) => g.id)}
           />
         )}
-      {preference === 'jira' && (
+      {(chosen
+        ? set.tasks.enabled && set.tasks.provider === 'jira'
+        : preference === 'jira') && (
         <p>
           Jira handoff is manual. Download the original findings below for
           review before sharing.
         </p>
       )}
       {project &&
-        !context.c?.ticketProviders?.[project] &&
-        ![tool.key, 'jira'].includes(
-          owner(context.c, project)?.destination || '',
-        ) &&
+        showSwarm &&
         family.every(
           (g) =>
             ['local', 'swarm'].includes(g.plan?.destination ?? '') &&
@@ -8440,8 +8503,7 @@ function AssignmentResults({
           </div>
         )}
       {writable &&
-        !context.c?.ticketProviders?.[project || ''] &&
-        !['swarm', 'jira'].includes(preference || '') &&
+        showStaff &&
         family.some((g) => g.members.some((m) => m.findings)) &&
         family.every(
           (g) =>
@@ -9523,7 +9585,7 @@ function Monitor({ name, c }: { name: string; c?: Catalog }) {
           ) : (
             <p>
               Check ticket status in <a href="#results">Review</a> for projects
-              connected to Swarm.
+              connected to {tasks.name}.
             </p>
           )}
         </>
@@ -9829,6 +9891,7 @@ function Studio() {
     ? 'proofparlour --project ' + home.project
     : 'target/release/proofparlour' +
       (home.named ? ' --project ' + home.project : '')
+  showNames(catalog, monitor || home.project)
   return (
     <CurrentCatalog.Provider
       value={{
@@ -10373,17 +10436,17 @@ function Studio() {
                 <section className="panel">
                   <h2>Ask a coding agent to proof</h2>
                   <p>
-                    Open the Proof Parlour repository in your CLI agent or use
-                    the Proof Parlour worker in Swarm. If you only installed the
-                    package, start in an installed Proof Parlour workspace. Name
-                    the site and ask for a repository review if needed. Check
-                    the project and environment before approving the proof.
+                    Open the Proof Parlour repository in your CLI agent. If you
+                    only installed the package, start in an installed Proof
+                    Parlour workspace. Name the site and ask for a repository
+                    review if needed. Check the project and environment before
+                    approving the proof.
                   </p>
                   <h3>Claude Code</h3>
                   <Copy text="/proof-interview" />
                   <h3>Codex</h3>
                   <Copy text="$proof-interview" />
-                  <h3>Swarm and other agents</h3>
+                  <h3>Other agents</h3>
                   <Copy text="Follow the Proof Parlour interview in .agents/skills/proof-interview/SKILL.md. Help me scope a proof, ask for approval, then use the local CLI and share the Studio link." />
                   <h3>Explore a single site</h3>
                   <Copy text="Act as my proofreader. Interview me about one site and a visitor goal, then use the explore CLI. Read the content, inspect screenshots, test keyboard access and follow safe links. Record evidence and gaps. Wait for approval before visiting." />

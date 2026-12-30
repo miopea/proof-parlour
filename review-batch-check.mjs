@@ -61,7 +61,7 @@ try {
           json: {
             reportingTool: {
               key: 'team-reports',
-              name: 'Team Reports',
+              name: 'Issue Reporting',
               textLimit,
             },
             studioSite: { origin, target: 'test', prefix: '', language: 'en' },
@@ -111,7 +111,7 @@ try {
   await p.getByLabel('Group by').selectOption('None')
   await p.getByLabel('Rows per page').selectOption('50')
   await p.setViewportSize({ width: 1366, height: 900 })
-  await p.getByText('Review 50 for Team Reports', { exact: false }).click()
+  await p.getByText('Review 50 for Issue Reporting', { exact: false }).click()
   assert.equal(await p.locator('.previewSheet li').count(), 50)
   await p.getByText('Compare matching titles', { exact: true }).first().click()
   await p
@@ -138,7 +138,7 @@ try {
   await p.reload()
   await p.addScriptTag({ content: js.outputFiles[0].text })
   await p.getByText('Pending (3)', { exact: true }).click()
-  await p.getByText('Possible duplicate · Team Reports #123').waitFor()
+  await p.getByText('Possible duplicate · Issue Reporting #123').waitFor()
   await p.locator('.scanRow input').first().check()
   await p.getByText('Mark distinct and review', { exact: true }).click()
   await p.getByText('Confirm mark distinct and review (1)').waitFor()
@@ -194,9 +194,13 @@ try {
   await p.getByText('Mark distinct and review', { exact: true }).click()
   await p.getByText('Confirm mark distinct and review (2)').click()
   await p.getByText('Preview all 2 reports').waitFor()
-  assert.ok(await p.getByText('Confirm sending 2 to Team Reports').isDisabled())
+  assert.ok(
+    await p.getByText('Confirm sending 2 to Issue Reporting').isDisabled(),
+  )
   await p.getByText(/I verified the paths/).click()
-  assert.ok(await p.getByText('Confirm sending 2 to Team Reports').isEnabled())
+  assert.ok(
+    await p.getByText('Confirm sending 2 to Issue Reporting').isEnabled(),
+  )
   // A higher limit offers the text from before shortening, on unsent reports only.
   const short = items[0].draft
   const whole = {

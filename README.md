@@ -6,91 +6,53 @@ The Proof Parlour helps you check a website through a visitor’s eyes. Can a re
 
 Plan a proof with your coding agent, watch it in Studio and compare the evidence before deciding what to fix. You can check one site or compare two builds. The built-in sample runs locally without an agent or an account.
 
-[Install](#install) · [Try the sample](#try-the-sample) · [Troubleshooting](#troubleshooting) · [Proof your own site](#proof-your-own-site) · [Full guide](GUIDE.md)
+[Install](#install) · [Try the sample](#try-the-sample) · [Proof your own site](#proof-your-own-site) · [Set up your agent](#set-up-your-agent) · [Help](#help) · [Full guide](GUIDE.md)
 
 ![Studio shows a completed sample proof with nine findings and a View findings button](docs/screenshots/studio.png)
 
 ## Install
 
-Build from source on 64-bit Linux, or on Ubuntu under WSL 2. Ubuntu 24.04 is the reference system.
+> **0.4.0-rc.5 is a test version.** Please try it and [tell us how the installation went](https://github.com/miopea/proof-parlour/issues/new?template=installation.yml). If it is not on the [releases page](https://github.com/miopea/proof-parlour/releases) yet, the command below has nothing to download. [Build from source](CONTRIBUTING.md#build-from-source) instead.
+
+On Ubuntu 24.04, or Ubuntu 24.04 under WSL 2, run this in a terminal:
+
+```sh
+curl -fLO https://github.com/miopea/proof-parlour/releases/download/v0.4.0-rc.5/install.sh && sh install.sh
+```
+
+Then start Studio:
+
+```sh
+proofparlour studio
+```
+
+The installer picks the right package for your processor, checks its signature and checksum, and tests the browser before it finishes. You do not need Node.js, Rust or a compiler. Allow about 2 GB of free space.
+
+It installs for your user only, under `~/.local`. It asks before the one step that needs administrator access, which adds the system libraries Chromium uses. It also adds the command to your `PATH`, so open a new terminal afterwards. Use `sh install.sh --no-path` to skip that.
 
 ### Platform status
 
 | Platform | Status |
 | --- | --- |
-| Linux x86-64 | Built and tested on Ubuntu 24.04 |
-| Linux ARM64 | **Not yet tested.** The locked dependencies, Node.js, Rust and Chromium all publish ARM64 Linux builds |
-| Ubuntu under WSL 2 | **Not yet tested** on x86-64 or ARM64 |
-| macOS and native Windows | Not supported. On Windows use WSL 2 |
-
-If you try an untested platform, please [report what happened](#report-an-installation-result).
-
-### Prerequisites
-
-Run everything in the same Linux environment. Under WSL that means the Ubuntu terminal, with the source in your Linux home folder rather than under `/mnt/c`.
-
-1. Check the processor. `uname -m` prints `aarch64` on ARM64 and `x86_64` on x86-64.
-2. Install the system tools.
-
-   ```sh
-   sudo apt update
-   sudo apt install -y git curl ca-certificates build-essential openssl
-   ```
-
-3. Install Node.js 24.12 or newer from [nodejs.org](https://nodejs.org/en/download). Choose Linux and your processor, **ARM64** or x64. The Node.js package in Ubuntu 24.04 is too old.
-4. Install stable Rust 1.90 or newer from [rustup.rs](https://rustup.rs). It detects the processor. Open a new terminal afterwards.
-5. Confirm the versions. The second command must print `arm64` on ARM64. If it prints `x64`, you have the wrong Node.js build.
-
-   ```sh
-   node --version
-   node -p process.arch
-   cargo --version
-   rustc -vV | grep host
-   ```
-
-Allow about 3 GB of free disk space for the build, packages and browser.
-
-### Build from source
-
-Clone the repository, then build.
-
-```sh
-git clone https://github.com/miopea/proof-parlour.git
-cd proof-parlour
-npm ci --ignore-scripts
-npx playwright install --with-deps chromium --no-shell
-npm run build:native
-```
-
-Playwright asks for administrator access to install browser libraries. Run everything else as your normal user, without `sudo`.
-
-### Check the browser
-
-```sh
-target/release/proofparlour doctor
-```
-
-This opens Chromium and prints one line. Look for `"rendered":true` and `"https":true`. The sample does not need `h264Decoded`, which only says whether this browser can play a common video format. Fix any error here before you run the sample.
+| Ubuntu 24.04 on x86-64 | Tested |
+| Ubuntu 24.04 on ARM64 | Tested in an emulator, **not yet on a real ARM64 computer** |
+| Ubuntu 24.04 under WSL 2 | **Not yet tested** |
+| Windows | Use Ubuntu under WSL 2. A native installer is [planned](PRODUCT.md#platforms) |
+| macOS | Not supported yet. An Apple Silicon installer is [planned](PRODUCT.md#platforms) |
 
 <details>
-<summary>Already have a Linux archive from the maintainer?</summary>
+<summary>Check the download yourself</summary>
 
-An archive contains a compiled program. It runs only on the processor type it was built on, so an x86-64 archive will not start on ARM64. Place the archive and its checksum file in an empty directory. Check the download first.
-
-```sh
-sha256sum -c proofparlour.tar.gz.sha256
-```
-
-Continue only if the result is `OK`.
+From one release, download these files into an empty folder: `install.sh`, `release-manifest.json`, `release-manifest.json.sig`, `SHA256SUMS` and the package for your processor. Run `uname -m` to see which one you need. `aarch64` means `arm64`, and `x86_64` means `x64`.
 
 ```sh
-tar -xzf proofparlour.tar.gz
-node proofparlour/install-local.mjs
-export PATH="$HOME/.local/bin:$PATH"
-proofparlour sandbox
+sha256sum -c --ignore-missing SHA256SUMS
+sh install.sh --from .
 ```
 
-The installer downloads Chromium and the runtime dependencies. Add the `export` line to your shell profile to keep the command available.
+`install.sh` carries the key that later files are checked with, so download it only from this repository's releases page. The signature cannot protect you if that page itself is replaced.
+
+Every file you downloaded must say `OK`. The installer then checks the signature on the manifest and compares the package with it. It stops before running anything from the package if either one differs. The browser still comes from Playwright's download site and is checked against a checksum inside the package.
 
 </details>
 
@@ -99,7 +61,7 @@ The installer downloads Chromium and the runtime dependencies. Add the `export` 
 The sample uses fictional data, a temporary workspace and a free port of its own.
 
 ```sh
-target/release/proofparlour sandbox
+proofparlour sandbox
 ```
 
 1. Open the local address printed by `sandbox`. Under WSL, open it in your Windows browser. Choose **Run sample** on the Dashboard.
@@ -120,56 +82,17 @@ Open **Coverage &amp; checks** to inspect the page inventory. Compare the deskto
 
 Press **Ctrl+C** to stop the sandbox. It deletes its temporary data on shutdown. Use regular Studio for work you want to keep.
 
-### Run the automated checks
-
-These use fictional data and simulated services. Nothing is sent to a real site or issue tracker.
-
-```sh
-npm test
-npm run test:connectors
-node sandbox-check.mjs
-```
-
-`sandbox-check.mjs` starts its own sandbox and works through the sample in Chromium.
-
-## Troubleshooting
-
-| What you see | What to do |
-| --- | --- |
-| `Exec format error` | The program was built for another processor. Compare `uname -m` with `node -p process.arch`, then rebuild from source. |
-| `Cannot find module` naming a `linux-arm64` or `linux-x64` package | The packages came from another machine or processor. Delete `node_modules` and `web/node_modules`, then repeat the build. |
-| `linker 'cc' not found` | Install `build-essential`. |
-| `Unsupported engine`, or Node.js rejects a `.ts` file | Install Node.js 24.12 or newer in this Linux environment. |
-| Chromium is missing, or a shared library cannot be loaded | Repeat `npx playwright install --with-deps chromium --no-shell`, then run `doctor`. |
-| `Unable to bind loopback port 4377` when starting Studio | Stop the other Studio, or run `target/release/proofparlour studio --port 4400`. The sample picks a free port itself. |
-| The build is killed or runs out of memory | Run `CARGO_BUILD_JOBS=2 npm run build:native`. Under WSL, also raise the memory limit in `.wslconfig`. |
-| Under WSL, the page does not open in Windows | Use the exact address printed in the terminal. Run `wsl --update` in PowerShell, then `wsl --shutdown`, and try again. |
-
-### Report an installation result
-
-Send the maintainer the output of these commands, the step you reached and the first error. Remove your user name from any paths.
-
-```sh
-uname -m
-. /etc/os-release && echo "$PRETTY_NAME"
-node --version && node -p process.arch
-rustc -vV | grep -E 'release|host'
-git rev-parse HEAD
-```
-
-Say whether you used WSL, whether `doctor` passed and how many findings the sample showed.
-
 ## Proof your own site
 
-Start Studio from the checkout and leave it running.
+**Proof only sites you trust.** The browser that opens them runs without Chromium's own sandbox, so a hostile page that breaks out of the browser could reach the files of your account.
+
+Start Studio and leave it running.
 
 ```sh
-npm run studio
+proofparlour studio
 ```
 
-Open [Studio on your computer](http://127.0.0.1:4377). In a second terminal in the checkout, run `target/release/proofparlour status`. For an archive installation, use `proofparlour studio` and `proofparlour status` instead.
-
-Start your coding agent in the Proof Parlour workspace shown by `status`. You can proof a site without opening its source repository. Use `/proof-interview` in Claude Code or `$proof-interview` in Codex. Try a request like this with your own staging address.
+Open [Studio on your computer](http://127.0.0.1:4377). Then ask your coding agent for a proof, using a site you are allowed to test.
 
 > Proof https://staging.example.org for a first-time reader. Can they find the latest issue and read an article on a phone? Keep the findings local.
 
@@ -180,13 +103,15 @@ Start your coding agent in the Proof Parlour workspace shown by `status`. You ca
 
 Stop Studio with **Ctrl+C**. Your proof history will be there when you return.
 
-## Privacy and development
+## Set up your agent
 
-Local Studio listens on loopback and has no login. Keep it private. Use test accounts and synthetic records. Check what your coding agent can transmit before working with sensitive content. See [Privacy](PRIVACY.md) and [managed sessions and private output](GUIDE.md#managed-sessions-and-private-output).
+You need a coding agent that can use a terminal, such as Claude Code or Codex.
 
-The local app uses Rust, SQLite, a React interface and Playwright browser workers. Run `npm test` for the core tests. For a change, include a reproducible example with fictional data. Keep credentials, private reports and customer screenshots out of issues and patches.
+1. Run `proofparlour status`. It prints the location of your workspace.
+2. Start your agent in that folder. The interview skill is already there.
+3. Type `/proof-interview` in Claude Code or `$proof-interview` in Codex. Ask any other agent to follow `.agents/skills/proof-interview/SKILL.md`.
 
-[Developer setup](GUIDE.md#developer-setup-on-linux-and-wsl) · [Worker boundaries](workers/README.md) · [Team deployment](DISTRIBUTION.md) · [Product notes](PRODUCT.md)
+The agent asks about the site, the pages and the limits, then waits for your approval. You can proof a site without opening its source code. Your agent may send what it reads to its provider, so use test accounts and synthetic records. See [Privacy](PRIVACY.md).
 
 ## What you can check
 
@@ -212,10 +137,46 @@ Open **Review** for a completed local assignment. Filter findings, select the re
 | Sample | Local install | Disposable synthetic evidence |
 | Website proof | Authorized site, browser and terminal agent | Local evidence and findings |
 | Export | Finished local assignment | Markdown or JSON on your computer |
-| Optional delivery | Configured GitHub Issues or HTTPS receiver | Selected reports after confirmation |
+| Issue Reporting, optional | GitHub Issues, an HTTPS receiver or your own adapter | Selected reports after confirmation |
+| Task Management, optional | Swarm, or Jira by manual handoff | Selected tasks after confirmation |
 
-Claude Code and Codex can use the included interview skills. Other terminal agents can follow the same [interview](.agents/skills/proof-interview/SKILL.md). Your agent may transmit what it reads to its provider. Browsing contacts the target site.
+Local Studio listens only on your computer and has no login. Keep it private. Both kinds of connection are off until you set them up. Each project has its own switches in Settings. See [Reporting destinations](INTEGRATIONS.md).
 
-[Reporting setup](INTEGRATIONS.md) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) · [Roadmap](PRODUCT.md#public-core-and-organization-deployments)
+## Update or remove
+
+Stop Studio first.
+
+| Command | What it does |
+| --- | --- |
+| `proofparlour update` | Installs the newest finished release after the same checks. Add `--check` to only look. It never moves you to a test version. To go from one test version to the next, run the new install command from this page |
+| `proofparlour rollback` | Returns to the release you had before |
+| `proofparlour doctor` | Checks that the browser works |
+| `proofparlour uninstall` | Removes the program, its browser and the `PATH` line. It keeps your projects, evidence and settings |
+
+An update backs up your project databases, and a failed update leaves the release you had. Your work stays in `~/.local/share/proofparlour/projects` until you delete it.
+
+## Help
+
+| What you see | What to do |
+| --- | --- |
+| `proofparlour: command not found` | Open a new terminal, or run `~/.local/bin/proofparlour`. |
+| The signature or checksum does not match | Delete the downloaded files and download them again. If it happens twice, do not install. [Tell us](SECURITY.md). |
+| Browser libraries are missing | Run the two commands the installer printed, or ask an administrator to. Then run the installer again. |
+| Proof Parlour is running | Stop Studio with **Ctrl+C** and close agents that use it. Then repeat the update. |
+| A copy that was built from source is installed | The installer leaves that copy alone. Use `PROOF_PREFIX=/another/full/path sh install.sh` to install beside it. |
+| `Unable to bind loopback port 4377` | Stop the other Studio, or run `proofparlour studio --port 4400`. |
+| Under WSL, the page does not open in Windows | Use the exact address printed in the terminal. Run `wsl --update` in PowerShell, then `wsl --shutdown`, and try again. |
+
+For anything else, fill in the [installation report](https://github.com/miopea/proof-parlour/issues/new?template=installation.yml). It asks for the output of these commands. Reports are public, so remove your user name from any paths.
+
+```sh
+uname -m
+. /etc/os-release && echo "$PRETTY_NAME"
+proofparlour doctor
+```
+
+## More
+
+[Guide](GUIDE.md) · [Reporting](INTEGRATIONS.md) · [Contribute or build from source](CONTRIBUTING.md) · [Security](SECURITY.md) · [Roadmap](PRODUCT.md#platforms) · [Team deployment](DISTRIBUTION.md)
 
 Source is offered under [Apache-2.0](LICENSE). See [notices](NOTICE).

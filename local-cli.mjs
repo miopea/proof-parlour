@@ -17,6 +17,7 @@ if(process.argv[2]==='--project'){
 const dir=join(dirname(root),'projects',project)
 const database=join(dir,'proof.sqlite')
 const action=process.argv[2]
+const packaged=existsSync(join(root,'release.json'))
 for(const key of ['PROOF_DB','PROOF_EVIDENCE_DIR','PROOF_DESIGN_DIR']){
  if(process.env[key])throw Error('Installed mode uses --project NAME. Unset '+key+' or use a developer checkout.')
 }
@@ -39,11 +40,16 @@ if(action==='monitor-project'){
  process.exit(0)
 }
 if(action==='setup'){
- const engines=process.argv.slice(3)
+ const guidesOnly=process.argv[3]==='--guides'
+ const engines=process.argv.slice(guidesOnly?4:3)
  if(!engines.length)engines.push('chromium')
  if(engines.some(x=>!['chromium','webkit','firefox'].includes(x)))throw Error('Choose chromium, firefox or webkit.')
- execFileSync(process.execPath,[join(root,'node_modules/playwright/cli.js'),'install',...engines,'--no-shell'],{stdio:'inherit'})
- execFileSync(process.execPath,[join(root,'workers/doctor.mjs'),...engines],{stdio:'inherit'})
+ // An update refreshes the guides of every project after it has checked the browser once.
+ if(!guidesOnly){
+   if(packaged)await (await import('./manage.mjs')).installBrowsers(root,engines)
+   else execFileSync(process.execPath,[join(root,'node_modules/playwright/cli.js'),'install',...engines,'--no-shell'],{stdio:'inherit'})
+   execFileSync(process.execPath,[join(root,'workers/doctor.mjs'),...engines],{stdio:'inherit'})
+ }
  const command='proofparlour --project '+project
  const skill=readFileSync(join(root,'.agents/skills/proof-interview/SKILL.md'),'utf8')
    .replace(/When working in a source checkout,[^\n]+/,'Use '+command+' status and work in its reported workspace. If needed add the installation bin directory to PATH for this shell.')

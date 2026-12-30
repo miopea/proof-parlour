@@ -1,4 +1,5 @@
-import { tool } from './tool'
+import { Connections, type Integration } from './connections'
+import { tasks, tool } from './tool'
 import React, { useState, useEffect, useRef } from 'react'
 import { useNextFocus } from './focus'
 import { Copy } from './copy'
@@ -20,6 +21,10 @@ type Profile = {
   proofs: string[]
 }
 export type Catalog = {
+  integrations?: Record<
+    string,
+    { issues: Integration; tasks: Integration; revision: string }
+  >
   ticketProviders?: Record<
     string,
     {
@@ -54,6 +59,13 @@ type HomeData = {
   investigations: { id: string; goal: string; state: string }[]
 }
 type Call = <T>(path: string, payload?: unknown) => Promise<T>
+export function showNames(c: Catalog | undefined, key: string) {
+  const set = c?.integrations?.[key]
+  tool.name =
+    (set?.issues.provider === tool.key && set.issues.customName) || tool.base
+  tasks.name =
+    (set?.tasks.provider === 'swarm' && set.tasks.customName) || 'Swarm'
+}
 export function owner(c: Catalog | undefined, key: string) {
   return c?.projects.find((p) => p.sources.some((s) => s.key === key))
 }
@@ -212,7 +224,7 @@ function routing(c: Catalog, destination: string, keys: string[]) {
   if (destination === 'jira') return 'Jira · Manual handoff'
   const swarm = destination === 'swarm'
   const routes = swarm ? c.swarmProjects : c.connections
-  const label = swarm ? 'Swarm' : tool.name
+  const label = swarm ? 'Swarm' : tool.base
   if (!routes) return label + ' · Setup unknown'
   const count = keys.filter((k) => routes.includes(k)).length
   return (
@@ -470,7 +482,7 @@ export function Directory({
   const missing = keys.filter((k) => !c.swarmProjects?.includes(k))
   const checked = c.projects.find((q) => q.id === access)
   const swarm = checked?.destination === 'swarm'
-  const channel = swarm ? 'Swarm' : tool.name
+  const channel = swarm ? 'Swarm' : tool.base
   function destinations(k: string) {
     return swarm
       ? c.swarmTargets?.[k] || []
@@ -825,7 +837,7 @@ export function Directory({
                     )}
                   >
                     <option value="local">Local</option>
-                    <option value={tool.key}>{tool.name}</option>
+                    <option value={tool.key}>{tool.base}</option>
                     <option value="swarm">Swarm</option>
                     <option value="jira">Jira</option>
                   </select>
@@ -872,7 +884,7 @@ export function Directory({
                     (!keys.length ||
                       keys.some((k) => !c.connections?.includes(k))) && (
                       <p>
-                        Ask your Proof Parlour worker to check {tool.name}
+                        Ask your Proof Parlour worker to check {tool.base}{' '}
                         access for {p?.name || 'this project'} and confirm the
                         site and environment. Saving a preference leaves all
                         reports local.
@@ -952,6 +964,17 @@ export function Directory({
               </button>
             </div>
           </form>
+        )}
+        {p && (
+          <Connections
+            key={'connections-' + p.id}
+            project={p.id}
+            sources={p.sources}
+            c={c}
+            allowed={allowed}
+            api={api}
+            update={update}
+          />
         )}
         {p && (
           <div className="directoryGroup">

@@ -579,7 +579,7 @@ try {
   await q.getByText('Missing link', { exact: true }).first().waitFor()
   assert.equal(await q.getByText(/Unsaved changes/).count(), 0)
   await q.locator('textarea').first().fill('Corrected link')
-  await q.getByText('Team Reports location', { exact: false }).click()
+  await q.getByText('Issue Reporting location', { exact: false }).click()
   for (const [k, v] of Object.entries(page))
     await q.getByLabel(k[0].toUpperCase() + k.slice(1), { exact: true }).fill(v)
   const focusItem = q.locator('[data-focus=item]')
@@ -593,7 +593,7 @@ try {
   for (const name of ['Defer', 'Save draft', 'Approve draft']) {
     await press(q.getByRole('button', { name, exact: true }), focusItem)
     await q.getByText('Review updated.').waitFor()
-    // The same name as the Team Reports review on this page.
+    // The same name as the Issue Reporting review on this page.
     const state = { Defer: 'Held', 'Approve draft': 'Ready' }[name] || 'Draft'
     await q
       .locator('option', { hasText: '· ' + state + ' ·' })
@@ -625,10 +625,10 @@ try {
   assert.equal(existsSync(log), false)
   cmd(auth)
   await q.getByRole('button', { name: 'Refresh reviews' }).click()
-  await q.getByText(/^Send to Team Reports/).click()
-  await q.getByText('Confirm send to Team Reports').click()
-  await q.getByText('Check Team Reports status').waitFor()
-  await q.getByText('1 of 1 filed in Team Reports').waitFor()
+  await q.getByText(/^Send to Issue Reporting/).click()
+  await q.getByText('Confirm send to Issue Reporting').click()
+  await q.getByText('Check Issue Reporting status').waitFor()
+  await q.getByText('1 of 1 filed in Issue Reporting').waitFor()
   assert.equal(list().reference, '123')
   assert.equal(list().original.title, draft.title)
   assert.throws(() =>
@@ -786,8 +786,8 @@ try {
   assert.equal(cmd({ action: 'list', id: many }).items[0].version, 1)
   assert.equal(cmd(group).authorized, 3)
   await q.getByRole('button', { name: 'Refresh reviews' }).click()
-  await q.getByText('Send selected to Team Reports…').click()
-  await q.getByText('Confirm sending 3 to Team Reports').click()
+  await q.getByText('Send selected to Issue Reporting…').click()
+  await q.getByText('Confirm sending 3 to Issue Reporting').click()
   await q
     .getByText('2 filed · 1 held for duplicate review')
     .waitFor({ timeout: 20000 })
@@ -795,7 +795,7 @@ try {
   assert.equal(batch.filter((i) => i.reference).length, 2)
   assert.equal(batch[2].blocked, 'duplicate')
   assert.equal(batch[2].events.length, 0)
-  await q.getByText('2 of 3 filed in Team Reports').waitFor()
+  await q.getByText('2 of 3 filed in Issue Reporting').waitFor()
   await q.getByText('View receipts (2)').click()
   assert.equal(await q.locator('.receipts li').count(), 2)
   assert.equal(
@@ -803,7 +803,7 @@ try {
     2,
   )
   await q.getByRole('button', { name: 'Refresh reviews' }).click()
-  await q.getByText('2 of 3 filed in Team Reports').waitFor()
+  await q.getByText('2 of 3 filed in Issue Reporting').waitFor()
   console.log(
     'Chrome batch review, authorization rollback, partial delivery and holds passed',
   )
@@ -820,7 +820,7 @@ try {
   }
   assert.throws(() => act('begin-check', context))
   await p.getByRole('link', { name: 'Follow-up', exact: true }).click()
-  await p.getByRole('button', { name: 'Refresh Team Reports' }).click()
+  await p.getByRole('button', { name: 'Refresh Issue Reporting' }).click()
   await p.getByRole('button', { name: /Ready to retest/ }).waitFor()
   assert.equal(queue().phase, 'Ready to retest')
   assert.throws(() => act('begin-check', context))
@@ -918,13 +918,13 @@ try {
   await p.locator('.verification summary').click()
   await p.getByText('Help does not open', { exact: true }).waitFor()
   await p.getByRole('button', { name: 'Review failed retest for #123' }).click()
-  await q.getByText('Check Team Reports status').waitFor()
+  await q.getByText('Check Issue Reporting status').waitFor()
   assert.equal(
     await q.getByLabel('Answer or retest evidence').inputValue(),
     'Help does not open',
   )
   await q.getByText('Prepare failed retest').click()
-  await q.getByText(/Team Reports preview .*retest/).waitFor()
+  await q.getByText(/Issue Reporting preview .*retest/).waitFor()
   act('revoke')
   cmd(close)
   const result = await (await fetch(base + '/runs')).json()
@@ -1026,7 +1026,7 @@ try {
   const desk = p.locator('.staffDesk')
   await p.goto(base + '/#results')
   await p.reload()
-  const change = desk.getByText('Change destination to Team Reports')
+  const change = desk.getByText('Change destination to Issue Reporting')
   await press(change, desk.locator('[data-focus=route-confirm]'))
   await press(desk.getByText('Cancel', { exact: true }), change)
   await change.click()
@@ -1096,16 +1096,16 @@ try {
   await desk.getByText('I verified the paths', { exact: false }).waitFor()
   assert.equal(await desk.locator('.previewSheet li').count(), 2)
   assert.equal(checkDesk().original.title, 'Desk original')
-  assert.equal(await desk.getByText('Review 2 for Team Reports').count(), 0)
+  assert.equal(await desk.getByText('Review 2 for Issue Reporting').count(), 0)
   await desk.getByText(/2 selected .* 2 previews prepared/).waitFor()
   assert.equal(checkDesk().draft.title, 'Revised translation title')
   assert.equal(checkDesk().page.route, '/sample/home')
   assert.equal(readFileSync(log, 'utf8'), before)
-  assert.ok(await desk.getByText('Confirm sending 2 to Team Reports').isDisabled())
+  assert.ok(await desk.getByText('Confirm sending 2 to Issue Reporting').isDisabled())
   await readable(p, '.staffDesk')
   const send = desk.locator('[data-focus=send]')
   const confirmation = desk.getByRole('group', {
-    name: 'Confirm sending 2 to Team Reports',
+    name: 'Confirm sending 2 to Issue Reporting',
   })
   await send.click()
   await confirmation.waitFor()
@@ -1113,7 +1113,7 @@ try {
   await send.click()
   await confirmation.waitFor()
   await confirmation
-    .getByText('Team Reports · https://example.org/sample', { exact: true })
+    .getByText('Issue Reporting · https://example.org/sample', { exact: true })
     .waitFor()
   await confirmation.getByText('Check selected titles').waitFor()
   // A held or repeated Enter must not send.
@@ -1139,10 +1139,10 @@ try {
       await gate
     await route.continue()
   })
-  await desk.getByText('Confirm sending 2 to Team Reports').click()
+  await desk.getByText('Confirm sending 2 to Issue Reporting').click()
   try {
     await desk
-      .getByRole('progressbar', { name: 'Team Reports delivery progress' })
+      .getByRole('progressbar', { name: 'Issue Reporting delivery progress' })
       .waitFor()
     await desk.getByText('Stop after current report').click()
   } finally {
@@ -1154,14 +1154,14 @@ try {
   await desk.getByText('View receipts (1)').click()
   assert.equal(attempts, 1)
   await desk.getByRole('button', { name: 'Ready (1)' }).click()
-  await desk.getByText('Review 1 for Team Reports').click()
+  await desk.getByText('Review 1 for Issue Reporting').click()
   await desk.getByText('I verified the paths', { exact: false }).click()
   await press(
-    desk.getByText('Confirm sending 1 to Team Reports'),
+    desk.getByText('Confirm sending 1 to Issue Reporting'),
     desk.locator('[data-focus=outcome]'),
   )
   await desk.locator('.scanRow button').first().click()
-  await desk.getByText(/Team Reports found a possible duplicate/).waitFor()
+  await desk.getByText(/Issue Reporting found a possible duplicate/).waitFor()
   assert.equal(
     await desk
       .getByRole('button', { name: 'Pending (1)' })
@@ -1171,7 +1171,7 @@ try {
   await desk.getByRole('button', { name: 'Ready (0)' }).waitFor()
   assert.ok(await desk.locator('article input[type=checkbox]').isEnabled())
   const beforeDecision = readFileSync(log, 'utf8')
-  await desk.getByText('Team Reports #123 · Possible match').waitFor()
+  await desk.getByText('Issue Reporting #123 · Possible match').waitFor()
   await readable(p, '.staffDesk')
   const dismissal = desk.getByRole('button', { name: 'Dismiss as duplicate' })
   await press(dismissal, desk.locator('[data-focus=dismiss-cancel]'))
@@ -1183,7 +1183,7 @@ try {
   await desk.getByText(/Reviewed as distinct from #123/).waitFor()
   assert.equal(readFileSync(log, 'utf8'), beforeDecision)
   await desk.getByText('I verified the paths', { exact: false }).click()
-  await desk.getByText('Confirm sending 1 to Team Reports').click()
+  await desk.getByText('Confirm sending 1 to Issue Reporting').click()
   await desk.getByRole('button', { name: 'Submitted (2)' }).click()
   assert.equal(
     readFileSync(log, 'utf8').slice(beforeDecision.length),
@@ -1327,7 +1327,7 @@ try {
     Array.from({ length: 25 }, (_, n) => 'Ordered ' + (n + 1)),
   )
   await q.getByRole('heading', { name: 'Local draft' }).waitFor()
-  assert.equal(await q.getByText(/Locked|Team Reports preview/).count(), 0)
+  assert.equal(await q.getByText(/Locked|Issue Reporting preview/).count(), 0)
   assert.equal(await p.getByText(/No saved comparison runs/).count(), 0)
   console.log(
     'Studio routing, preview, privacy, simulated submission and cleanup passed',

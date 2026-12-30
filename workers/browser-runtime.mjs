@@ -1,7 +1,12 @@
 // Load before Playwright resolves browser paths. Never source shell code.
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+// A released package keeps its browsers beside the releases, apart from other tools.
+const release = dirname(dirname(realpathSync(fileURLToPath(import.meta.url))))
+if (existsSync(join(release, 'release.json')))
+  process.env.PLAYWRIGHT_BROWSERS_PATH ??= join(dirname(release), 'browsers')
 const dir = join(homedir(), '.local/share/proofparlour/webkit-libs')
 const libraries = join(dir, 'usr/lib/x86_64-linux-gnu')
 const bundle = join(dir, 'browsers')

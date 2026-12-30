@@ -4,9 +4,20 @@
 
 A first-time user can run the fictional sample and review findings without an account. The core owns interview, evidence, coverage, review, exports and receipts. Organizations supply application routes, account aliases, environment policy and bridges separately. An organization installs one settings file for its own sites. Everyone runs the same build. If that file goes missing or changes, reports for those sites cannot be sent anywhere until it is installed again.
 
-The first public preview targets Linux from source. It is tested on x86-64. ARM64 and WSL are untested. Local review supports Markdown and versioned JSON. Operators may bind approved local proofs to GitHub Issues or an HTTPS ticket receiver. Use one provider per workspace. Bind each preview to the selected reports, revisions, configuration and project. Code-only findings must remain labeled as unverified in a browser.
+Local review supports Markdown and versioned JSON. Operators may bind approved local proofs to GitHub Issues or an HTTPS ticket receiver. Use one provider per workspace. Bind each preview to the selected reports, revisions, configuration and project. Code-only findings must remain labeled as unverified in a browser.
 
 Show the selection, destination, next action and receipt outcome together. Never silently replay an uncertain delivery. Existing managed integrations retain their duplicate checking, progress sync and verification workflows. The roadmap includes provider status sync, direct Jira and Linear filing and a broader connector SDK. Release checks include an isolated build, synthetic review, connector failure tests, attribution review, and a test of the organization settings.
+
+## Platforms
+
+A first-time user installs a signed package with one command, without developer tools. Packages carry their own runtime. Updates keep projects and can be undone.
+
+| Milestone | Status |
+| --- | --- |
+| Ubuntu 24.04 on x86-64 and ARM64 | Packages in testing. Building from source works today on x86-64 |
+| Ubuntu under WSL 2 | Uses the same packages. This is the first route for Windows. Not yet tested |
+| Native Windows installer | Later |
+| macOS on Apple Silicon | Later |
 
 ## Local-first operation
 
@@ -92,7 +103,7 @@ One approved proof has one explicit assignment across browser sessions and indep
 
 ## Reporting authority
 
-Every project selects one capture destination. Local-only projects store results privately until explicit export. Provide a generic adapter contract for approved external issue systems, including Team Reports, GitHub Issues, Jira, Azure DevOps or an organization-owned REST integration. Only the selected adapter can deliver a finding. No second destination, fallback submission or hidden webhook. Keep external credentials in the adapter environment. A local finding, export or attempted send is never a receipt.
+Every project sets Issue Reporting and Task Management separately: on or off, provider and display name. Local-only projects store results privately until explicit export. Provide a generic adapter contract for approved external issue systems, including a private adapter, GitHub Issues, Jira, Azure DevOps or an organization-owned REST integration. Only the selected provider of a kind can deliver a finding, after its own confirmation. No fallback submission or hidden webhook. Switched off means no contact at all, while receipts stay readable. Stable provider IDs, not display names, identify saved records. An upgrade without saved choices behaves as before. Keep external credentials in the adapter environment. A local finding, export or attempted send is never a receipt.
 
 A managed deployment can require one reporting system for a domain. Never substitute another destination.
 
@@ -149,11 +160,11 @@ CI/CD deployment gates and physical device pairing remain deferred. See GUIDE.md
 
 ### Shared Swarm filing
 
-Use one reviewed batch workflow and receipt ledger across CLI and Studio. Allow explicitly configured operators to select local findings after a proof without altering original evidence. Preview exact text, disclose duplicate checks and require confirmation. Create unassigned Swarm drafts only. Keep stable request IDs for retries, show ticket links and distinguish task closure from partial and whole deployments. Surface whole deployments for independent retesting. Keep Team Reports destinations separate.
+Use one reviewed batch workflow and receipt ledger across CLI and Studio. Allow explicitly configured operators to select local findings after a proof without altering original evidence. Preview exact text, disclose duplicate checks and require confirmation. Create unassigned Swarm drafts only. Keep stable request IDs for retries, show ticket links and distinguish task closure from partial and whole deployments. Surface whole deployments for independent retesting. Keep Issue Reporting destinations separate.
 
 ## Follow-up review and controlled delivery
 
-A closed proof can have same-build follow-ups. Count each original discipline and unit once using the latest assessment, and show extra checks separately. Consolidate revised drafts while preserving raw observations, dismissal history and receipt identity. Ask about eventual destination separately from local review. A configured operator can explicitly move eligible completed local imports to Team Reports. Require exact previews, privacy review and separate send confirmation. Hold likely duplicates and preserve uncertain delivery states. Keep real identities out of tool output. Isolate disposable captures by assignment, verify approved disposal and disclose remaining files.
+A closed proof can have same-build follow-ups. Count each original discipline and unit once using the latest assessment, and show extra checks separately. Consolidate revised drafts while preserving raw observations, dismissal history and receipt identity. Ask about eventual destination separately from local review. A configured operator can explicitly move eligible completed local imports to Issue Reporting. Require exact previews, privacy review and separate send confirmation. Hold likely duplicates and preserve uncertain delivery states. Keep real identities out of tool output. Isolate disposable captures by assignment, verify approved disposal and disclose remaining files.
 
 ## Large report queues
 
@@ -182,7 +193,7 @@ Studio offers a CLI handoff for unresolved checks. The worker retries within aut
 
 Dashboard groups proof history by original proof. Proofs shows live work. Review combines related passes with explicit pass counts and separate local decisions, approvals and confirmed receipts. Follow-up tracks fixes. Preserve earlier links, reporting history and project boundaries. Clearly distinguish the preferred destination, configured access and the destination of the current proof. A preference never authorizes delivery. Keep code-only evidence recoverable locally with a worker follow-up action.
 
-The CLI worker checks Team Reports length before handoff and rewrites oversized unapproved drafts with the original instructions intact. Measure the exact outgoing text including attribution against the tool's limit, 500 characters unless the organization settings raise it. Shorten only what exceeds the limit. Retain earlier wording. When a faithful rewrite is impossible, explain why it remains held. Never automatically approve or send.
+The CLI worker checks Issue Reporting length before handoff and rewrites oversized unapproved drafts with the original instructions intact. Measure the exact outgoing text including attribution against the tool's limit, 500 characters unless the organization settings raise it. Shorten only what exceeds the limit. Retain earlier wording. When a faithful rewrite is impossible, explain why it remains held. Never automatically approve or send.
 
 Estimate browser work separately from HTTP reachability checks. Record inspected views, articles read and cumulative loads as milestones. Warn at 85 percent or when remaining work exceeds capacity. Only the operator can extend scope. Asset discovery grants no network permission. A reachable link or a screenshot alone earns no review credit.
 
@@ -190,7 +201,7 @@ Estimate browser work separately from HTTP reachability checks. Record inspected
 
 The review queue is a local record of decisions. A reviewer can dismiss an individual unsent finding from its detail pane without selecting it for submission. Dismissed findings retain their evidence and history. Restoring a dismissed draft returns it for review without reviving earlier approval. Code-only findings support a separate Keep locally decision, a developer handoff copied to the clipboard and a worker request for reproduction. Preserve the earlier local decisions of existing installations. Show the counts and reversible actions directly in Review. An attempt with unknown delivery must be reconciled before a new disposition is allowed.
 
-Team Reports confirmation shows the destination site, selected pass, count and exact titles. Swarm confirmation names the repository and explains that the operator is creating development drafts. An operator can stop a Team Reports batch after its in-flight request. Keep confirmed receipts, separate any uncertain attempts and leave untouched previews ready. Resuming requires a new selection and confirmation. Switching queues clears any old filter that could hide the selected work.
+Issue Reporting confirmation shows the destination site, selected pass, count and exact titles. Swarm confirmation names the repository and explains that the operator is creating development drafts. An operator can stop a Issue Reporting batch after its in-flight request. Keep confirmed receipts, separate any uncertain attempts and leave untouched previews ready. Resuming requires a new selection and confirmation. Switching queues clears any old filter that could hide the selected work.
 
 Show active publication allowances alongside page coverage. Report browser loads and link checks independently, preserve both across milestones, and distinguish a forecast from an actual count. Maintain cumulative counts within each assignment. Carry approved totals and prior usage into a continuation unless new allowances were agreed. Warn at 85 percent of either allowance or when estimated browser work exceeds remaining capacity. Reject decreasing counts, over-limit updates and unconfirmed increases. The CLI worker must pause affected work before exceeding scope. Independent browser tools are responsible for reporting their usage.
 
@@ -198,17 +209,17 @@ Show active publication allowances alongside page coverage. Report browser loads
 
 One review follows the original assignment and explicitly linked continuations of the same build. Preserve the source assignment for every draft and receipt. Show the combined total, counts per pass and the selected scope. Separate recorded findings from the number eligible to file. A selected evidence batch must not narrow the delivery queue silently. Changes of project preference never transfer existing submissions. Keep a project with a conflicting destination visibly flagged.
 
-Team Reports opens directly on prepared previews when available. Show the destination, the current page and a primary next action before coverage, categorization or verification tools. Keep drafts, held reports and submitted receipts accessible independently. Reviewing a batch shows its exact previews. A separate destination and count confirmation starts delivery. Show a focused outcome with receipts, holds and unsent or uncertain items before continuing. Never infer success from selecting or preparing a batch.
+Issue Reporting opens directly on prepared previews when available. Show the destination, the current page and a primary next action before coverage, categorization or verification tools. Keep drafts, held reports and submitted receipts accessible independently. Reviewing a batch shows its exact previews. A separate destination and count confirmation starts delivery. Show a focused outcome with receipts, holds and unsent or uncertain items before continuing. Never infer success from selecting or preparing a batch.
 
-Team Reports defaults to a scannable batch list. Keep search, filters, grouping and batch size visible. Review the eligible page by default or check individual rows and groups to narrow it. Grouping never merges reports. Open the editor on demand. Keep the batch together through local preparation, preview and explicit confirmation. Load at most four evidence batches at once. Swarm has searchable queues for pending, held, submitted and dismissed work. Use bounded pages, show selected counts and require a separate preview for every group of at most 100 distinct Swarm drafts. Clear approval when a draft or selection changes. Preserve the recorded source text and retain local draft decisions across reloads. Prior attempts, including uncertain outcomes, stay locked to their original request. Reuse receipts for duplicates. Search and page large original evidence sets separately from delivery.
+Issue Reporting defaults to a scannable batch list. Keep search, filters, grouping and batch size visible. Review the eligible page by default or check individual rows and groups to narrow it. Grouping never merges reports. Open the editor on demand. Keep the batch together through local preparation, preview and explicit confirmation. Load at most four evidence batches at once. Swarm has searchable queues for pending, held, submitted and dismissed work. Use bounded pages, show selected counts and require a separate preview for every group of at most 100 distinct Swarm drafts. Clear approval when a draft or selection changes. Preserve the recorded source text and retain local draft decisions across reloads. Prior attempts, including uncertain outcomes, stay locked to their original request. Reuse receipts for duplicates. Search and page large original evidence sets separately from delivery.
 
 Saving a destination opens a per-source setup check. Name the configured site or board. When local setup is missing, provide a scoped authorization request and a way to repeat the check without entering credentials in Studio. The operator controls grants. Never infer remote authorization from a preference or local configuration. A failed monitor poll retains loaded review state and retries. Separate process connectivity, the last observed browser activity and the last reviewed check. No idle timer constitutes proof activity.
 
 ## Verification handoff and managed reporting
 
-Verify deployed fixes prepares a request for the Proof Parlour CLI worker from filed receipts in Review or the filtered Team Reports Follow-up queue. Preparing the request starts no browser, sends no message and changes no ticket. The worker checks the deployment, previews scope and preserves per-receipt evidence. A deployed build alone cannot pass a retest.
+Verify deployed fixes prepares a request for the Proof Parlour CLI worker from filed receipts in Review or the filtered Issue Reporting Follow-up queue. Preparing the request starts no browser, sends no message and changes no ticket. The worker checks the deployment, previews scope and preserves per-receipt evidence. A deployed build alone cannot pass a retest.
 
-The operator can bind Team Reports to a stable application ID. Only explicitly monitored linked proofs inherit that route. Each app has its own binding. The operator reviews drafts before delivery. Missing routes, wrong paths and unknown receipts must stay visible and must never fall back to another application.
+The operator can bind Issue Reporting to a stable application ID. Only explicitly monitored linked proofs inherit that route. Each app has its own binding. The operator reviews drafts before delivery. Missing routes, wrong paths and unknown receipts must stay visible and must never fall back to another application.
 
 ### Browser evidence and privacy
 
@@ -218,13 +229,13 @@ Start browser checks in managed sessions linked to the proof. Doctor tests rende
 
 A completed assessment accounts for agreed review units. Managed browser gaps, scans, full reads and viewport inspections remain independently visible. A linked continuation may revisit scans and add a language and template balanced sample on the same build. Preview the additional work, reserve and cumulative costs before approval. Preserve history, draft decisions and original evidence. Show genuine browser activity separately from milestones and assessment counts.
 
-Public managed sessions may opt into bounded Next.js resources and named same-origin reads. Unsupported rendering requires independent confirmation. Studio groups Team Reports drafts into defects, comparisons, human review and engineering work. Similarity is advisory and uses local evidence. Bulk draft selection targets clear defects. Provide contextual titles, local developer handoff and traceable browser corroboration. Approval and external delivery remain separate.
+Public managed sessions may opt into bounded Next.js resources and named same-origin reads. Unsupported rendering requires independent confirmation. Studio groups Issue Reporting drafts into defects, comparisons, human review and engineering work. Similarity is advisory and uses local evidence. Bulk draft selection targets clear defects. Provide contextual titles, local developer handoff and traceable browser corroboration. Approval and external delivery remain separate.
 
 ## Large publication review
 
 Report reviewed languages from recorded pages. Distinguish documented passage ranges from worker attestations. Contiguous ranges with distinct references establish declared coverage, but cannot certify comprehension. A refused link cannot pass. Retain an audit trail for downgrades before finalization and surface uncertain historical navigation separately.
 
-Keep technical defects, editorial corrections, translation, comparisons, other human review and engineering visible across linked proofs. Group by language, publication path and chapter. Compare timing differences across editions. Keep original evidence when combining. Show related browser reports alongside engineering notes without exposing source details to Team Reports. An engineering note does not count as a held submission.
+Keep technical defects, editorial corrections, translation, comparisons, other human review and engineering visible across linked proofs. Group by language, publication path and chapter. Compare timing differences across editions. Keep original evidence when combining. Show related browser reports alongside engineering notes without exposing source details to Issue Reporting. An engineering note does not count as a held submission.
 
 The list exposes page and row selection for local decisions, handoffs, duplicate comparisons, restoration and receipt summaries. Selection never authorizes delivery. Preview verification and final submission share one screen. Studio limits each send to 100 previews, defaults to 50 rows per page and requires explicit confirmation. Translation findings follow the same submission flow as other reports. Preserve the page language and evidence. Ticket owners decide whether a language specialist is needed. Proof Parlour never certifies language review. Recheck privacy on the exact preview. Preserve receipt-based progress, stop after current and protection against uncertain retries. Public prose containing a word ending in bearer must not be treated as an authorization header.
 

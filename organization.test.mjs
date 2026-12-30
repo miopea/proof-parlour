@@ -210,7 +210,7 @@ test('the installed name and key reach every command, even with the file lost', 
         { env: { ...process.env, PROOF_DB: s.db }, encoding: 'utf8' },
       ),
     )
-  assert.deepEqual(read(), { key: 'team-reports', name: 'Team Reports' })
+  assert.deepEqual(read(), { key: 'team-reports', name: 'Issue Reporting' })
   organization(s.db, ['install', s.source])
   assert.deepEqual(read(), own)
   rmSync(s.file)

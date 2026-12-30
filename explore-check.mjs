@@ -336,7 +336,7 @@ try {
   )
   db.close()
   console.log(
-    'Single-site CLI, private evidence, keyboard, crop, review gates and Team Reports reconciliation passed.',
+    'Single-site CLI, private evidence, keyboard, crop, review gates and Issue Reporting reconciliation passed.',
   )
   const previousCount = cli(['list']).length
   const item = {

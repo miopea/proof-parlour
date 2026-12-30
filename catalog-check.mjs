@@ -171,14 +171,14 @@ try {
   await panel
     .getByText('needs the installed version of Proof Parlour')
     .waitFor()
-  // With nothing filed, Follow-up explains itself and offers no Team Reports controls.
+  // With nothing filed, Follow-up explains itself and offers no Issue Reporting controls.
   const follow = page.locator('.verification')
-  const refresh = page.getByRole('button', { name: 'Refresh Team Reports' })
+  const refresh = page.getByRole('button', { name: 'Refresh Issue Reporting' })
   await page.goto('http://127.0.0.1:' + port + '/#verification')
   await follow.getByText('Nothing to follow up yet').waitFor()
   await follow.getByText(/not connected to a service/).waitFor()
   assert.equal(await refresh.count(), 0)
-  assert.doesNotMatch(await follow.innerText(), /Team Reports/)
+  assert.doesNotMatch(await follow.innerText(), /Issue Reporting/)
   await page.route('**/reporting', async (route) => {
     // Only the catalog is changed. Other requests still use this project's storage.
     const { storage, ...body } = route.request().postDataJSON()
@@ -199,7 +199,7 @@ try {
     })
   })
   await page.reload()
-  await follow.getByText(/connected to Team Reports\. Reports you send/).waitFor()
+  await follow.getByText(/connected to Issue Reporting\. Reports you send/).waitFor()
   assert.equal(await refresh.count(), 0)
   await page.unroute('**/reporting')
   await page.goto('http://127.0.0.1:' + port + '/#settings')

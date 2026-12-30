@@ -499,7 +499,8 @@ fn route(a: &App, path: &str, post: bool, action: &str, p: Value, h: Value) -> R
         (
             true,
             "/publication" | "/passages" | "/document" | "/reference" | "/discover" | "/rules"
-            | "/issues" | "/contract" | "/report-links" | "/reconcile" | "/reporting",
+            | "/issues" | "/contract" | "/report-links" | "/reconcile" | "/reporting"
+            | "/integrations",
         ) => engine::adapter(a, path, p, h)?,
         _ => return Ok(error(StatusCode::NOT_FOUND)),
     };

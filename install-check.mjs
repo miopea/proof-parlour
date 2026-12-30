@@ -46,7 +46,7 @@ try {
   assert.deepEqual(
     [...named].filter((f) => !existsSync(join(installed, f))),
     [],
-    'The guides name files that the package leaves out. Add them to package-local.mjs.',
+    'The guides name files that the package leaves out. Add them to package-files.mjs.',
   )
   const { workspace, runtime } = cli('status')
   assert.equal(runtime, 'rust')

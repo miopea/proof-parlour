@@ -1,0 +1,60 @@
+name: Installation report
+description: Tell us how installing The Proof Parlour went, good or bad.
+title: 'Installation report: '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying it. **Everything you write here is public.** Leave out names, passwords, private web addresses and your user name in file paths. Report a security problem through the repository's Security tab instead.
+  - type: dropdown
+    id: result
+    attributes:
+      label: Did the installation finish?
+      options:
+        - Yes, the first time
+        - Yes, after trying again
+        - 'No'
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Where did you install it?
+      options:
+        - Ubuntu 24.04 installed directly
+        - Ubuntu 24.04 under WSL 2 on Windows
+        - Ubuntu 24.04 in a virtual machine
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Your system
+      description: |
+        Run these three commands and paste what they print. If the last one is not found, open a new terminal.
+        `uname -m`
+        `. /etc/os-release && echo "$PRETTY_NAME"`
+        `proofparlour doctor`
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked?
+      options:
+        - label: A new terminal found the `proofparlour` command
+        - label: The sample showed nine findings
+        - label: I could save a decision on a finding
+        - label: Studio opened in my browser
+  - type: textarea
+    id: problem
+    attributes:
+      label: What went wrong or was confusing?
+      description: The step you reached and the first error, if there was one.
+  - type: input
+    id: time
+    attributes:
+      label: Roughly how long did it take?
+      placeholder: 10 minutes

@@ -35,6 +35,7 @@ import {
   reviewGaps,
 } from './quality.mjs'
 import { deliver } from './staff.mjs'
+import { held, requireEnabled } from './integrations.mjs'
 
 const uuid = z.string().uuid()
 const hex = z.string().regex(/^[a-f0-9]{64}$/)
@@ -403,6 +404,8 @@ function preview(db, row, s) {
       blocked:
         'Install the organization settings for this site before sending.',
     }
+  const off = held(process.env.PROOF_DB, TOOL)
+  if (off) return { ...out, blocked: off }
   if (!isAbsolute(adapter() || ''))
     return { ...out, blocked: TOOL_NAME + ' adapter unavailable here.' }
   const input = existing
@@ -501,6 +504,7 @@ function verificationQueue(db, refresh, source) {
   let updated = 0
   const eligible = rows.filter((r) => !r.demo && r.mode !== 'local')
   if (refresh && eligible.length) {
+    requireEnabled(process.env.PROOF_DB, TOOL)
     check(isAbsolute(adapter() || ''), TOOL_NAME + ' adapter required')
     for (const r of eligible)
       requireDelivery(JSON.parse(r.scope).site.origin, TOOL)
@@ -808,6 +812,7 @@ export function reporting(db, input, source) {
           ['finished', 'limited'].includes(plan.phase),
         'Use a finished Swarm or Jira assignment from your terminal',
       )
+      requireEnabled(process.env.PROOF_DB, plan.destination)
       const items = sql(
         `SELECT f.id,f.key,i.scope,r.version,r.snapshot FROM proof_members m JOIN visitor_findings f ON f.id=m.investigation JOIN investigations i ON i.id=f.id JOIN report_reviews r ON r.id=f.id AND r.key=f.key WHERE m.group_id=? AND f.reference IS NULL AND json_extract(r.snapshot,'$.decision')='approved' ORDER BY m.rowid,f.seq`,
       )
@@ -888,6 +893,9 @@ export function reporting(db, input, source) {
           'Fresh proof requires an empty reporting workspace. Choose a new project.',
         )
       check(cli, 'Start assignments in your agent')
+      const destination =
+        x.destination || (x.mode === 'local' ? 'local' : TOOL)
+      requireEnabled(process.env.PROOF_DB, destination)
       const assignment = randomUUID()
       sql(
         "INSERT INTO proof_assignments VALUES(?,?,?,'active','Scope approved',unixepoch())",
@@ -903,7 +911,7 @@ export function reporting(db, input, source) {
       sql('INSERT INTO proof_requirements VALUES(?,?,?)').run(
         assignment,
         JSON.stringify(x.personas),
-        x.destination || (x.mode === 'local' ? 'local' : TOOL),
+        destination,
       )
       if (x.scope) openQuality(db, assignment, x.scope, x.followUpOf)
       if (x.followUpOf) {
@@ -1221,6 +1229,7 @@ export function reporting(db, input, source) {
       }
     }
     if (x.action === 'staff-route') {
+      requireEnabled(process.env.PROOF_DB, TOOL)
       const site = studioSite()
       check(
         source === 'studio' && site && site.target === x.target,
@@ -1662,6 +1671,7 @@ export function reporting(db, input, source) {
         'A linked ' + TOOL_NAME + ' report is required',
       )
       requireDelivery(JSON.parse(row.scope).site.origin, TOOL)
+      requireEnabled(process.env.PROOF_DB, TOOL)
       const request = {
         operation: 'inbox',
         destination: TOOL,
