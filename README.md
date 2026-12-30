@@ -84,6 +84,8 @@ Press **Ctrl+C** to stop the sandbox. It deletes its temporary data on shutdown.
 
 ## Proof your own site
 
+**Proof only sites you trust.** The browser that opens them runs without Chromium's own sandbox, so a hostile page that breaks out of the browser could reach the files of your account.
+
 Start Studio and leave it running.
 
 ```sh
@@ -137,8 +139,6 @@ Open **Review** for a completed local assignment. Filter findings, select the re
 | Export | Finished local assignment | Markdown or JSON on your computer |
 | Issue Reporting, optional | GitHub Issues, an HTTPS receiver or your own adapter | Selected reports after confirmation |
 | Task Management, optional | Swarm, or Jira by manual handoff | Selected tasks after confirmation |
-
-**Proof only sites you trust.** The browser that opens them runs without Chromium's own sandbox, so a hostile page that breaks out of the browser could reach the files of your account.
 
 Local Studio listens only on your computer and has no login. Keep it private. Both kinds of connection are off until you set them up. Each project has its own switches in Settings. See [Reporting destinations](INTEGRATIONS.md).
 

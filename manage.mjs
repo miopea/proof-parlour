@@ -132,7 +132,10 @@ export async function installBrowsers(dir, engines) {
   // A mirror set in the environment would replace the checked download.
   const env = {
     ...Object.fromEntries(
-      Object.entries(process.env).filter(([k]) => !k.startsWith('PLAYWRIGHT_')),
+      Object.entries(process.env).filter(
+        // Playwright also reads its settings under npm's names.
+        ([k]) => !/^(npm_(package_)?config_)?playwright_/i.test(k),
+      ),
     ),
     PLAYWRIGHT_BROWSERS_PATH: join(dirname(dir), 'browsers'),
     // Playwright would remove the browser that the earlier release still needs.
