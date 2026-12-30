@@ -7,7 +7,31 @@ on:
 permissions:
   contents: read
 jobs:
+  # Tests run once: a push to main repeats nothing when a pull request already
+  # passed exactly these files. Any doubt runs everything.
+  already-tested:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      skip: ${{ steps.decide.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-already-tested.mjs
+          sparse-checkout-cone-mode: false
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-already-tested.mjs decide --workflow verify.yml
   verify:
+    needs: already-tested
+    # Without !cancelled(), a failed job above would skip these checks and count as a pass.
+    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -57,6 +81,9 @@ jobs:
           npm ci --omit=dev --ignore-scripts
           node --input-type=module -e "await import('./hosted.ts'); await import('pg')"
   browser:
+    needs: already-tested
+    # Without !cancelled(), a failed job above would skip these checks and count as a pass.
+    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -71,3 +98,17 @@ jobs:
       - run: npx playwright install --with-deps chromium firefox webkit
       - name: Check synthetic proofs, extension handoff and browser boundaries
         run: npm run test:browser
+  tested:
+    needs: [verify, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Vouch for this commit
+        id: vouch
+        run: node scripts/ci-already-tested.mjs vouch
+      - name: Tested ${{ github.sha }}
+        if: steps.vouch.outputs.ok == 'true'
+        run: echo "Every check passed on ${{ github.sha }}."
