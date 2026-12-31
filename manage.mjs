@@ -86,7 +86,10 @@ export function readManifest(body, signature, publicKey) {
 }
 async function fetchBytes(url, limit) {
   const res = await fetch(url, { signal: AbortSignal.timeout(30000) })
-  if (res.status === 404) throw Error('No published release was found.')
+  if (res.status === 404)
+    throw Object.assign(Error('No published release was found.'), {
+      status: 404,
+    })
   if (!res.ok) throw Error('Download failed with status ' + res.status)
   const body = Buffer.from(await res.arrayBuffer())
   if (body.length > limit) throw Error('Unexpected release file')
@@ -125,6 +128,30 @@ export async function fetchVerified(source, target, { sha256, size }) {
     rmSync(target, { force: true })
     throw e
   }
+}
+// Playwright writes its reason for stopping to standard output, among the progress lines.
+export async function unpack(command, args, env) {
+  const child = spawn(command, args, {
+    env,
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  let output = ''
+  child.stdout.setEncoding('utf8').on('data', (text) => {
+    output = (output + text).slice(-20000)
+  })
+  const [code, signal] = await once(child, 'close')
+  if (code === 0) return
+  const lines = output
+    .split(/[\r\n]+/)
+    .filter((l) => l.trim() && !/\d% of /.test(l))
+  throw Error(
+    [
+      ...lines.slice(-20),
+      'The browser could not be unpacked (' +
+        (signal ? 'stopped by ' + signal : 'exit code ' + code) +
+        '). It is safe to run the same command again.',
+    ].join('\n'),
+  )
 }
 // Playwright unpacks Chromium, and gets it from here after the check, not from the network.
 // Firefox and WebKit are optional. Playwright downloads those itself, over HTTPS, without our checksum.
@@ -171,22 +198,12 @@ export async function installBrowsers(dir, engines) {
         })
         server.listen(0, '127.0.0.1')
         await once(server, 'listening')
-        const child = spawn(
-          node,
-          [playwright, 'install', 'chromium', '--no-shell'],
-          {
-            env: {
-              ...env,
-              PLAYWRIGHT_DOWNLOAD_HOST:
-                'http://127.0.0.1:' + server.address().port,
-              NO_PROXY: '127.0.0.1',
-              no_proxy: '127.0.0.1',
-            },
-            stdio: ['ignore', 'ignore', 'inherit'],
-          },
-        )
-        const [code] = await once(child, 'close')
-        if (code !== 0) throw Error('The browser could not be unpacked')
+        await unpack(node, [playwright, 'install', 'chromium', '--no-shell'], {
+          ...env,
+          PLAYWRIGHT_DOWNLOAD_HOST: 'http://127.0.0.1:' + server.address().port,
+          NO_PROXY: '127.0.0.1',
+          no_proxy: '127.0.0.1',
+        })
       } finally {
         server?.close()
         server?.closeAllConnections()
@@ -566,8 +583,21 @@ async function update(flags) {
     web
       ? fetchBytes(new URL(name, from.replace(/\/?$/, '/')), limit)
       : readFileSync(join(from, name))
+  let manifest
+  try {
+    manifest = await get('release-manifest.json', 65536)
+  } catch (e) {
+    // GitHub's latest release leaves out test versions, so there may be none yet.
+    if (e.status === 404 && !flags.from && now.version.includes('-'))
+      return say(
+        'There is no finished release yet. You have the test version ' +
+          now.version +
+          '.',
+      )
+    throw e
+  }
   const m = readManifest(
-    await get('release-manifest.json', 65536),
+    manifest,
     await get('release-manifest.json.sig', 1024),
     readFileSync(join(root, 'release-key.txt'), 'utf8'),
   )

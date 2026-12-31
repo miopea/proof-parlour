@@ -1,6 +1,7 @@
 # Prepares a release for the owner to publish. It is off until the owner sets the
 # repository variables RELEASES_ENABLED (true) and PROOF_RELEASE_KEY, and creates the
-# "release" environment with a required reviewer and the secret PROOF_SIGNING_KEY.
+# "release" environment, open to main only, with the secret PROOF_SIGNING_KEY.
+# The owner approves once, by publishing the draft. Nothing is public before that.
 # Only the signing job can read the key. It runs no dependency and no build.
 name: Release
 on:
@@ -34,7 +35,7 @@ jobs:
           export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/src"
           npm run build:native
           node package-release.mjs ${{ matrix.arch }} target/release/proofparlour "$RUNNER_TEMP/release"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: package-${{ matrix.arch }}
           path: ${{ runner.temp }}/release
@@ -51,11 +52,11 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: package-x64
           path: ${{ runner.temp }}/release
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: package-arm64
           path: ${{ runner.temp }}/release
@@ -71,11 +72,11 @@ jobs:
           unset PROOF_SIGNING_KEY
           PROOF_SIGNING_KEY_FILE="$RUNNER_TEMP/key" node sign-release.mjs "$RUNNER_TEMP/release"
           node check-release.mjs "$RUNNER_TEMP/release" "$GITHUB_SHA"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: signed-release
           path: ${{ runner.temp }}/release
-          retention-days: 3
+          retention-days: 1
   try:
     needs: sign
     strategy:
@@ -87,7 +88,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: signed-release
           path: release
@@ -113,7 +114,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: signed-release
           path: release
@@ -133,3 +134,22 @@ jobs:
           esac
           gh release create "v$version" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --draft "$kind" --title "The Proof Parlour $version" --notes "$notes"
+  # Anyone signed in to GitHub can download a run's files. Take the signed ones away
+  # when the draft holds them, and also when an earlier step failed.
+  clean:
+    needs: [sign, try, draft]
+    if: always() && needs.sign.result != 'skipped'
+    permissions:
+      actions: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Delete the signed files from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts"
+          for id in $(gh api "$run" --jq '.artifacts[] | select(.name == "signed-release") | .id'); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done
+          test "$(gh api "$run" --jq '[.artifacts[] | select(.name == "signed-release")] | length')" = 0

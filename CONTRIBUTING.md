@@ -94,6 +94,6 @@ PROOF_RELEASE_KEY=PUBLIC_KEY node check-release.mjs dist/release "$(git rev-pars
 
 Build the ARM64 package the same way from an ARM64 program, using `arm64`. `sign-release.mjs` needs both packages from the same commit. It writes the signed manifest, `install.sh` and `SHA256SUMS`, and refuses to change a folder that is already signed or holds any other file. `check-release.mjs` checks the signature and every file again. Keep the private key outside the checkout. To try the result, run `sh dist/release/install.sh --from dist/release` in a clean Ubuntu system.
 
-The **Release** workflow does this on native x86-64 and ARM64 machines. It stays off until the owner enables it, signs only after the owner approves that step, and only prepares a draft for the owner to publish. A version such as `0.4.0-rc.5` becomes a prerelease, which `proofparlour update` ignores.
+The **Release** workflow does this on native x86-64 and ARM64 machines. It stays off until the owner enables it, signs only from `main`, and only prepares a draft. The owner approves a release once, by publishing that draft. A version such as `0.4.0-rc.5` becomes a prerelease, which `proofparlour update` ignores.
 
 Before a release, set the version in `crates/proof/Cargo.toml` and in the install command of the README. A test checks that they match.
