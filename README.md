@@ -35,7 +35,7 @@ It installs for your user only, under `~/.local`. It asks before the one step th
 | Platform | Status |
 | --- | --- |
 | Ubuntu 24.04 on x86-64 | Tested |
-| Ubuntu 24.04 on ARM64 | Tested in an emulator, **not yet on a real ARM64 computer** |
+| Ubuntu 24.04 on ARM64 | Tested on GitHub's ARM64 servers, **not yet on a personal ARM64 computer** |
 | Ubuntu 24.04 under WSL 2 | **Not yet tested** |
 | Windows | Use Ubuntu under WSL 2. A native installer is [planned](PRODUCT.md#platforms) |
 | macOS | Not supported yet. An Apple Silicon installer is [planned](PRODUCT.md#platforms) |

@@ -11,7 +11,12 @@ import {
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { compareVersions, fetchVerified, readManifest } from './manage.mjs'
+import {
+  compareVersions,
+  fetchVerified,
+  readManifest,
+  unpack,
+} from './manage.mjs'
 import { installer, packageName, releaseFiles } from './release-files.mjs'
 import { releaseVersion } from './release-version.mjs'
 import { files } from './package-files.mjs'
@@ -68,6 +73,24 @@ test('a changed, short or long download is deleted', async (t) => {
     await assert.rejects(fetchVerified(from, to, want))
     assert.equal(existsSync(to), false)
   }
+})
+test('a browser that cannot be unpacked gives the reason', async () => {
+  const run = (code) => unpack(process.execPath, ['-e', code], process.env)
+  await run("console.log('fine')")
+  await assert.rejects(
+    run(
+      "console.log('|####| 50% of 170 MiB\\nFailed to install browsers\\nno space left');process.exitCode=1",
+    ),
+    (e) =>
+      e.message.startsWith('Failed to install browsers\nno space left\n') &&
+      /exit code 1\)\. It is safe to run the same command again/.test(
+        e.message,
+      ),
+  )
+  await assert.rejects(
+    run("process.kill(process.pid,'SIGKILL')"),
+    /stopped by SIGKILL/,
+  )
 })
 test('install.sh names the reason on unsupported systems and changes nothing', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'pp-shell-'))
