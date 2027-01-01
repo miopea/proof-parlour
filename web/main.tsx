@@ -1,3 +1,4 @@
+import { ProofPanel } from './panels'
 import {
   Directory,
   SwarmSetup,
@@ -261,7 +262,6 @@ const date = (s: string | number) =>
     hour: 'numeric',
     minute: '2-digit',
   })
-const rootLink = (view: string) => '/classic' + route(view)
 const caption = (e: EventRow) =>
   ({
     starting: 'Starting the browser',
@@ -330,13 +330,23 @@ async function api<T = unknown>(
   }
   return result
 }
-function Owl({ mood }: { mood: string }) {
+function Owl({ mood, logo = false }: { mood: string; logo?: boolean }) {
   return (
-    <img
-      className="owl"
-      alt="Professor Percy Hootsworth"
-      src={'/assets/percy-' + mood + '.svg'}
-    />
+    <a
+      href="#dashboard"
+      className={logo ? 'percyHome' : 'percyHome owl'}
+      aria-label="Studio home"
+      title="Back to Dashboard"
+      onClick={(e) => {
+        if (location.hash === '#dashboard' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+          e.preventDefault()
+          window.scrollTo(0, 0)
+          document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true })
+        }
+      }}
+    >
+      <img alt="" src={'/assets/percy-' + mood + '.svg'} />
+    </a>
   )
 }
 const pageTitle = (name: string) =>
@@ -776,8 +786,8 @@ function Correction({
       >
         <p>
           The new decision replaces this one here and in reports. The earlier
-          decision and note stay in the history. Use advanced review for
-          retesting.
+          decision and note stay in the history. Use Retests and comments to record
+          a retest.
         </p>
         <label>
           New decision
@@ -802,11 +812,13 @@ function Correction({
   )
 }
 function Result({
+  home,
   storageKey,
   id,
   refresh,
   pin,
 }: {
+  home: Home
   id: string
   refresh: () => void
   storageKey: string
@@ -1012,7 +1024,12 @@ function Result({
           ))}
         </div>
         <div className="line">
-          {['Findings', 'Coverage & checks', 'Compare & export'].map((s) => (
+          {[
+            'Findings',
+            'Coverage & checks',
+            'Compare & export',
+            'Retests and comments',
+          ].map((s) => (
             <button
               key={s}
               aria-pressed={s === tab}
@@ -1419,9 +1436,9 @@ function Result({
           </button>
         </section>
       )}
-      <a href="/classic#results">
-        Open advanced review for comparisons, triage and retests
-      </a>
+      {tab !== 'Findings' && (
+        <ProofPanel key={tab} screen="results" home={home} run={id} reportTab={tab === 'Compare & export' ? 'options' : tab === 'Coverage & checks' ? 'checks' : 'review'} />
+      )}
     </>
   )
 }
@@ -1672,39 +1689,6 @@ function Schedule({ home, refresh }: { home: Home; refresh: () => void }) {
         </div>
       )}
       {error && <p role="alert">{error}</p>}
-    </section>
-  )
-}
-function PassageList() {
-  const [entries, set] = useState<
-      { page: string; quote: string; state: string }[]
-    >([]),
-    [message, say] = useState('Loading passages…')
-  useEffect(() => {
-    api<typeof entries>('/reviews')
-      .then((rows) => {
-        set(rows)
-        say(rows.length ? '' : 'No captured passages yet.')
-      })
-      .catch(() => say('Unable to load passages.'))
-  }, [])
-  return (
-    <section className="panel">
-      <h2>Captured passages</h2>
-      <p>
-        Excerpts you chose to save on this machine. Findings from proofs and
-        runs are in <a href="#results">Review</a>.
-      </p>
-      <a className="button" href="/classic#inbox">
-        Import or review a passage
-      </a>
-      <p>{message}</p>
-      {entries.map((e, i) => (
-        <article key={i}>
-          <strong>{e.state}</strong> · {e.page}
-          <p>{e.quote}</p>
-        </article>
-      ))}
     </section>
   )
 }
@@ -9677,7 +9661,8 @@ function manifestProblem(source: string) {
     return 'Check YAML field types and remove aliases.'
   }
 }
-function Compare({ done }: { done: (id: string) => void }) {
+function Compare({ home, done }: { home: Home; done: (id: string) => void }) {
+  const [addresses, toggleAddresses] = useState(false)
   const [yaml, set] = useState(''),
     [plan, ready] = useState<{
       sha256: string
@@ -9721,43 +9706,61 @@ function Compare({ done }: { done: (id: string) => void }) {
   return (
     <details className="panel">
       <summary>Compare public pages</summary>
-      <p>
-        Paste the YAML manifest from your interview or{' '}
-        <a href="/classic#campaigns">use the page address form</a>. Preview
-        makes no site requests.
-      </p>
-      <label>
-        Comparison manifest
-        <textarea
-          rows={6}
-          value={yaml}
-          disabled={busy}
-          onChange={(e) => {
-            ready(undefined)
-            say('')
-            set(e.target.value)
-          }}
-        />
-      </label>
-      {plan && (
-        <>
-          <p>
-            {plan.requests} public GET requests · No redirects or submissions
-          </p>
-          {plan.config.pages.map((p) => (
-            <p key={p}>{p}</p>
-          ))}
-          <small>Approval digest · {plan.sha256}</small>
-        </>
-      )}
-      <button disabled={!yaml.trim() || busy} onClick={send}>
-        {busy
-          ? 'Working…'
-          : plan
-            ? 'Approve and run this comparison'
-            : 'Preview pages'}
-      </button>
-      {error && <p role="alert">{error}</p>}
+      <div
+        className="configTabs"
+        style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBlock: 12 }}
+      >
+        <button
+          className={addresses ? 'light' : ''}
+          aria-pressed={!addresses}
+          onClick={() => toggleAddresses(false)}
+        >
+          YAML manifest
+        </button>
+        <button
+          className={!addresses ? 'light' : ''}
+          aria-pressed={addresses}
+          onClick={() => toggleAddresses(true)}
+        >
+          Page addresses
+        </button>
+      </div>
+      {addresses && <ProofPanel screen="campaigns" home={home} />}
+      <div hidden={addresses}>
+        <p>Previewing makes no site requests.</p>
+        <label>
+          Comparison manifest
+          <textarea
+            rows={6}
+            value={yaml}
+            disabled={busy}
+            onChange={(e) => {
+              ready(undefined)
+              say('')
+              set(e.target.value)
+            }}
+          />
+        </label>
+        {plan && (
+          <>
+            <p>
+              {plan.requests} public GET requests · No redirects or submissions
+            </p>
+            {plan.config.pages.map((p) => (
+              <p key={p}>{p}</p>
+            ))}
+            <small>Approval digest · {plan.sha256}</small>
+          </>
+        )}
+        <button disabled={!yaml.trim() || busy} onClick={send}>
+          {busy
+            ? 'Working…'
+            : plan
+              ? 'Approve and run this comparison'
+              : 'Preview pages'}
+        </button>
+        {error && <p role="alert">{error}</p>}
+      </div>
     </details>
   )
 }
@@ -10337,6 +10340,8 @@ function Studio() {
     location.hash === '#runs'
       ? 'Runs'
       : [
+            '#settings/project',
+            '#settings/history',
             '#settings/connections',
             '#settings/workspace',
             '#settings/defaults',
@@ -10347,6 +10352,7 @@ function Studio() {
         ? 'Settings'
         : views.find((v) => location.hash === route(v)) || 'Dashboard'
   const [settingsHash, setSettingsHash] = useState(location.hash)
+  const [settingsVisit, revisitSettings] = useState(0)
   const [view, navigate] = useState(current),
     [rawHome, set] = useState<Home>(),
     [events, update] = useState<EventRow[]>([]),
@@ -10390,14 +10396,19 @@ function Studio() {
           if (
             stored &&
             next.monitors?.includes(stored) &&
-            [
-              '#campaigns',
-              '#runs',
-              '#results',
-              '#dashboard',
-              '#verification',
-              '',
-            ].includes(location.hash) &&
+            (location.hash.startsWith('#settings') ||
+              [
+                '#campaigns',
+                '#runs',
+                '#results',
+                '#dashboard',
+                '#verification',
+                '#agents',
+                '#tools',
+                '#inbox',
+                '#help',
+                '',
+              ].includes(location.hash)) &&
             !next.reviewOpen
           )
             watchProject(stored)
@@ -10411,6 +10422,7 @@ function Studio() {
       if (n === serial.current) poll(false)
     }
   }
+  const [studioReturn, setStudioReturn] = useState('#dashboard')
   const previousView = useRef(view)
   React.useLayoutEffect(() => {
     if (previousView.current === view) return
@@ -10421,8 +10433,13 @@ function Studio() {
   useEffect(() => {
     const nav = () => {
       const next = current()
-      if (next === 'Settings') setSettingsHash(location.hash)
-      if (['Passages', 'Tools'].includes(next)) watchProject('')
+      if (next === 'Settings') {
+        if (previousView.current !== 'Settings') {
+          setStudioReturn(route(previousView.current))
+        }
+        setSettingsHash(location.hash)
+      }
+
       navigate(next)
     }
     window.addEventListener('hashchange', nav)
@@ -10563,12 +10580,16 @@ function Studio() {
   const restored = savedReview(storageKey)
   const chosen = pinned || restored?.id || selected || latest?.run_id
   const cancelled = !active && !starting && last?.phase === 'cancelled'
-  const sample = async () => {
+  const sample = async (rehearsal = false) => {
     stopping.current = false
     lock(true)
     warn('')
     try {
-      const r = await api<{ id: string }>('/runs', null, 'synthetic')
+      const r = await api<{ id: string }>(
+        '/runs',
+        null,
+        rehearsal ? 'synthetic-rehearsal' : 'synthetic',
+      )
       pick(r.id)
     } catch {
       if (!stopping.current)
@@ -10595,7 +10616,7 @@ function Studio() {
     }
   }
   const cmd = home.installed
-    ? 'proofparlour --project ' + home.project
+    ? 'proofparlour --project ' + (monitor || home.project)
     : 'target/release/proofparlour' +
       (home.named || monitor ? ' --project ' + (monitor || home.project) : '')
   showNames(catalog, monitor || home.project)
@@ -10609,16 +10630,53 @@ function Studio() {
     >
       <header>
         <div>
-          <img alt="" src="/assets/percy-curious-icon.svg" />
+          <Owl mood="curious-icon" logo />
           <b>The Proof Parlour</b>
-          {catalog?.projects.length ? (
-            <ProjectPicker
-              c={catalog}
-              home={home}
-              value={monitor || home.project}
-              select={openSource}
-              locked={!!pinned}
-            />
+          {view === 'Settings' && catalog && !rawHome?.sandbox ? null : catalog
+              ?.projects.length ? (
+            <div className="workspace projectStrip">
+              <ProjectPicker
+                c={catalog}
+                home={home}
+                value={monitor || home.project}
+                select={openSource}
+                locked={!!pinned}
+              />
+              {!rawHome?.sandbox && (
+                <details
+                  className="moreNav projectMenu"
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget))
+                      e.currentTarget.open = false
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.currentTarget.open = false
+                      e.currentTarget.querySelector('summary')?.focus()
+                    }
+                  }}
+                >
+                  <summary aria-label="Manage current project">Manage</summary>
+                  <div
+                    onClick={(e) => {
+                      if ((e.target as Element).closest('a'))
+                        e.currentTarget.closest('details')!.open = false
+                    }}
+                  >
+                    <section>
+                      <strong>
+                        {display(catalog, monitor || home.project)}
+                      </strong>
+                      <a href="#settings/project">Project settings</a>
+                      <a href="#settings/connections">Connections</a>
+                      <a href="#settings/history">Proof history</a>
+                      <a href="#agents">Agent setup</a>
+                      <a href="#inbox">Passages</a>
+                    </section>
+                  </div>
+                </details>
+              )}
+            </div>
           ) : home.monitors?.length ? (
             <label className="workspace">
               Workspace{' '}
@@ -10656,66 +10714,118 @@ function Studio() {
             </small>
           )}
           <div className="utilities" role="navigation" aria-label="Studio">
-            {(!monitor || catalog) && (
-              <>
-                <a
-                  href={
-                    updates.available ? '#settings/application' : '#settings'
-                  }
-                  aria-current={view === 'Settings' ? 'page' : undefined}
-                >
-                  Settings{updates.available ? ' · Update available' : ''}
-                </a>
-                <details
-                  className="moreNav"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
-                      e.currentTarget.open = false
-                      e.currentTarget.querySelector('summary')?.focus()
-                    }
-                  }}
-                  onBlur={(e) => {
-                    if (!e.currentTarget.contains(e.relatedTarget))
-                      e.currentTarget.open = false
-                  }}
-                >
-                  <summary>More</summary>
-                  <div
-                    onClick={(e) => {
-                      e.currentTarget.closest('details')!.open = false
-                    }}
-                  >
-                    {(monitor
-                      ? ['Agents', 'Help']
-                      : ['Passages', 'Tools', 'Agents', 'Help']
-                    ).map((n) => (
-                      <a
-                        key={n}
-                        href={route(n)}
-                        aria-current={view === n ? 'page' : undefined}
-                        onClick={() => {
-                          if (n === 'Passages' || n === 'Tools')
-                            watchProject('')
-                        }}
-                      >
-                        {pageTitle(n)}
-                      </a>
-                    ))}
-                    <a href="/classic#tools" target="_blank" rel="noopener">
-                      Advanced workspace ↗
-                    </a>
-                  </div>
-                </details>
-              </>
+            {view === 'Settings' && (
+              <a className="backToStudio" href={studioReturn}>
+                <span aria-hidden="true">←</span> Back to Studio
+              </a>
             )}
-            {remote && (
-              <>
-                <a href="/security">Account</a>
-                <form action="/auth/logout" method="post">
-                  <button>Sign out</button>
-                </form>
-              </>
-            )}
+            <details
+              className="moreNav globalMenu"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.currentTarget.open = false
+                  e.currentTarget.querySelector('summary')?.focus()
+                }
+              }}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget))
+                  e.currentTarget.open = false
+              }}
+            >
+              <summary
+                title={
+                  updates.available
+                    ? 'Settings and tools · Update available'
+                    : 'Settings and tools'
+                }
+                aria-label={
+                  updates.available
+                    ? 'Settings and tools · Update available'
+                    : 'Settings and tools'
+                }
+              >
+                <svg
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M10 2h4l.5 2.4 1.6.7 2.1-1.3 2.8 2.8-1.3 2.1.7 1.6 2.1.4v3.4l-2.3.5-.7 1.6 1.1 2-2.6 2.6-2-1.2-1.6.7L14 22h-4l-.5-2.1-1.6-.7-2.1 1.2-2.6-2.6 1.1-2-.7-1.6-2.1-.5v-3.4l2.1-.4.7-1.6-1.1-2L6 3.5l2 1.2 1.6-.7Z" />
+                  <circle cx="12" cy="12" r="3.6" />
+                </svg>
+                {updates.available && <span className="updateDot" />}
+              </summary>
+              <div
+                onClick={(e) => {
+                  if ((e.target as Element).closest('a'))
+                    e.currentTarget.closest('details')!.open = false
+                }}
+              >
+                {(!monitor || catalog) && (
+                  <>
+                    <section aria-label="Settings">
+                      <strong>Proof Parlour</strong>
+                      {(catalog
+                        ? [
+                            ['Application settings', '#settings/application'],
+                            ['Projects and workspaces', '#settings'],
+                          ]
+                        : [['Settings', '#settings']]
+                      ).map(([name, href]) => (
+                        <a
+                          key={href}
+                          onClick={() => {
+                            if (location.hash === href)
+                              revisitSettings((n) => n + 1)
+                          }}
+                          href={href}
+                          aria-current={
+                            view === 'Settings' && settingsHash === href
+                              ? 'page'
+                              : undefined
+                          }
+                        >
+                          {name}
+                          {updates.available &&
+                          (name === 'Application settings' || !catalog)
+                            ? ' · Update available'
+                            : ''}
+                        </a>
+                      ))}
+                    </section>
+                    <section aria-label="Workspace tools">
+                      <strong>Tools and help</strong>
+                      {(catalog && !rawHome?.sandbox
+                        ? ['Tools', 'Help']
+                        : monitor
+                          ? ['Agents', 'Help']
+                          : ['Passages', 'Tools', 'Agents', 'Help']
+                      ).map((n) => (
+                        <a
+                          key={n}
+                          href={route(n)}
+                          aria-current={view === n ? 'page' : undefined}
+                        >
+                          {pageTitle(n)}
+                        </a>
+                      ))}
+                    </section>
+                  </>
+                )}
+                {remote && (
+                  <section aria-label="Account">
+                    <a href="/security">Account</a>
+                    <form action="/auth/logout" method="post">
+                      <button>Sign out</button>
+                    </form>
+                  </section>
+                )}
+              </div>
+            </details>
           </div>
         </div>
       </header>
@@ -10730,7 +10840,7 @@ function Studio() {
         <Monitor key={monitor + catalog?.version} c={catalog} name={monitor} />
       ) : (
         <main>
-          <Menu active={view} />
+          {view !== 'Settings' && <Menu active={view} />}
           {!polling && (
             <p role="alert">
               Connecting to live updates. Last known status may be out of date.
@@ -10982,10 +11092,26 @@ function Studio() {
                           <button
                             disabled={starting || !!pinned || home.reviewOpen}
                             className={latest ? 'light' : ''}
-                            onClick={sample}
+                            onClick={() => sample()}
                           >
                             Run sample
                           </button>
+                          <details>
+                            <summary>Practice signed-in checks</summary>
+                            <p>
+                              Test four simulated roles across two sample apps,
+                              including redirects and expired sessions. The
+                              rehearsal creates one temporary bookmark in the
+                              fixture.
+                            </p>
+                            <button
+                              className="light"
+                              disabled={starting || !!pinned || home.reviewOpen}
+                              onClick={() => sample(true)}
+                            >
+                              Run offline rehearsal
+                            </button>
+                          </details>
                         </>
                       )}
                     </div>
@@ -11061,6 +11187,7 @@ function Studio() {
               )}
               {!home.sandbox && (
                 <Compare
+                  home={home}
                   done={(id) => {
                     pick(id)
                     refresh()
@@ -11132,6 +11259,7 @@ function Studio() {
                     </p>
                   )}
                   <Result
+                    home={home}
                     storageKey={storageKey}
                     pin={pin}
                     key={chosen}
@@ -11148,26 +11276,28 @@ function Studio() {
               )}
             </div>
           )}
-          {view === 'Passages' && <PassageList />}
+          {view === 'Passages' &&
+            (monitor ? (
+              <p>
+                Passages are stored by project.{' '}
+                <a href="#settings/rules">Open this project’s Studio</a> to
+                review them.
+              </p>
+            ) : (
+              <ProofPanel home={home} screen="inbox" />
+            ))}
           {view === 'Tools' && (
             <>
               <TextCheck />
-              <section className="panel">
-                <h2>One-off checks</h2>
+              {monitor ? (
                 <p>
-                  Check pasted text, compare a document with its reference or
-                  validate example API responses. These tools stay separate from
-                  your proofs and runs.
+                  Document and API checks use project storage. Open this
+                  project’s Studio to use them.{' '}
+                  <a href="#settings/rules">Show connection instructions</a>
                 </p>
-                <a
-                  className="button"
-                  href="/classic#tools"
-                  target="_blank"
-                  rel="noopener"
-                >
-                  Open advanced checking tools in a new tab
-                </a>
-              </section>
+              ) : (
+                <ProofPanel home={home} screen="tools" />
+              )}
             </>
           )}
           <div hidden={view !== 'Settings'}>
@@ -11203,7 +11333,9 @@ function Studio() {
             )}
             {catalog && rawHome && !rawHome.sandbox && view === 'Settings' && (
               <Directory
-                key={settingsHash}
+                key={
+                  settingsVisit + settingsHash + (monitor || rawHome.project)
+                }
                 activeProject={monitor || rawHome.project}
                 panels={{
                   Application: (
@@ -11224,19 +11356,11 @@ function Studio() {
                         Quiet mode · Hide Percy’s portrait and remarks
                       </label>
 
-                      <h3>Access and browser capture</h3>
-                      <a href="/classic#settings">
-                        Signed-in access and Capture for Chrome
-                      </a>
                       {updates.panel}
                     </section>
                   ),
                   'Run defaults': <Settings pending={pendingDefaults} />,
-                  Rules: (
-                    <a className="button" href="/classic#settings">
-                      Edit run settings and YAML rules
-                    </a>
-                  ),
+                  Rules: <ProofPanel home={rawHome} screen="settings" />,
                   Schedule: <Schedule home={rawHome} refresh={refresh} />,
                 }}
                 c={catalog}
@@ -11342,12 +11466,12 @@ function Studio() {
                     server. Check tool permissions before granting access.
                   </p>
                   <Copy text={cmd + ' mcp'} />
-                  <a href="/classic#agents">
-                    Show client-specific instructions
-                  </a>
                 </section>
               </>
             )}
+          {view === 'Agents' && !monitor && !home.sandbox && (
+            <ProofPanel home={home} screen="agents" />
+          )}
           {view === 'Help' && (
             <section className="panel">
               <h2>From a request to a report</h2>
@@ -11375,7 +11499,7 @@ function Studio() {
                 Local reports stay on this machine. Export only what you intend
                 to share.
               </p>
-              <a href="/classic#help">All task guides</a>
+              <ProofPanel home={home} screen="help" />
             </section>
           )}
           <footer>
@@ -11385,8 +11509,6 @@ function Studio() {
               : connected
                 ? 'Live updates connected'
                 : 'Checking every 4 seconds'}
-            <a href={rootLink(view)}>Full workspace tools</a> (opens the
-            advanced interface with a Return to Studio link)
           </footer>
         </main>
       )}

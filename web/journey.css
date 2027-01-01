@@ -192,7 +192,22 @@ header > div {
   gap: 0.65rem 0.8rem;
   padding-block: 0.75rem;
 }
-header > div > img {
+.percyHome {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: .55rem;
+}
+.percyHome img {
+  width: 100%;
+  max-height: inherit;
+  object-fit: contain;
+}
+.percyHome:hover {
+  outline: 2px solid #c09047;
+  outline-offset: 3px;
+}
+header > div > .percyHome {
   width: 2.25rem;
 }
 header > div > b {
@@ -443,5 +458,192 @@ main .swarmReview {
   }
   header .catalogPicker label {
     grid-template-columns: 6.6rem minmax(0, 1fr);
+  }
+}
+
+.scopeNote {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.94rem;
+  overflow-wrap: anywhere;
+  margin-bottom: 0.4rem;
+}
+header .utilities .moreNav summary {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  list-style: none;
+  position: relative;
+  padding: 0;
+  border-radius: 10px;
+}
+header .moreNav summary::-webkit-details-marker {
+  display: none;
+}
+header .moreNav[open] summary,
+header .moreNav summary:hover {
+  background: #ffffff25;
+}
+.updateDot {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  width: 9px;
+  height: 9px;
+  background: #ffcb74;
+  border-radius: 50%;
+}
+header .utilities .moreNav > div {
+  right: 0;
+  left: auto;
+  max-height: min(75dvh, 38rem);
+  width: min(18rem, calc(100vw - 2rem));
+}
+header .moreNav section {
+  display: grid;
+  gap: 0;
+  padding: 0;
+  margin: 0;
+}
+header .moreNav section + section {
+  border-top: 1px solid var(--edge);
+  padding-top: 0.3rem;
+}
+header .moreNav section strong {
+  font-size: 0.82rem;
+  color: var(--muted);
+  padding: 0.4rem 0.85rem;
+}
+header .utilities .moreNav > div a,
+header .utilities .moreNav form button {
+  display: block;
+  width: 100%;
+  font-size: 0.95rem;
+  line-height: 1.35;
+  text-align: left;
+  color: var(--ink);
+  padding: 0.65rem 0.85rem;
+  min-height: 42px;
+}
+header .utilities .moreNav form button:hover {
+  background: var(--tint);
+}
+@media (max-width: 740px) {
+  header > div {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  header > div > .utilities {
+    grid-row: 1;
+    grid-column: 3;
+    width: auto;
+    justify-content: flex-end;
+  }
+  header > div > b {
+    font-size: 1.05rem;
+  }
+}
+
+header > div > .projectStrip {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+}
+header .projectStrip .catalogPicker {
+  width: auto;
+  min-width: 0;
+  flex: 1 1 32rem;
+  flex-wrap: wrap;
+  margin: 0;
+}
+header .projectStrip .catalogPicker:not(:has(label + label)) {
+  max-width: 32rem;
+}
+header .projectStrip .catalogPicker label select {
+  margin: 0;
+}
+.directory .historyItem {
+  padding-block: 0.45rem;
+  border-bottom: 1px solid var(--edge);
+}
+header .projectMenu summary {
+  font-size: 0.9rem;
+  color: inherit;
+  white-space: nowrap;
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.5rem;
+  background: #ffffff15;
+}
+header .projectMenu > div {
+  max-height: 55dvh;
+  overflow: auto;
+}
+header .moreNav a {
+  text-decoration: none;
+}
+header .moreNav small {
+  display: block;
+  font-weight: 400;
+}
+header .projectMenu a {
+  padding: 0.6rem 0.8rem;
+  color: var(--ink);
+  border-radius: 0.35rem;
+}
+header .projectMenu a:hover {
+  background: var(--tint);
+}
+header .projectMenu strong {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 780px) {
+  header .projectStrip .projectMenu {
+    position: static;
+  }
+  header .projectStrip {
+    position: relative;
+  }
+  header > div > .projectStrip {
+    flex-wrap: nowrap;
+    gap: 0.5rem;
+  }
+  header .projectStrip .catalogPicker label {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
+  }
+  header .projectStrip .projectMenu {
+    align-self: flex-end;
+  }
+  header .projectStrip .projectMenu > div {
+    position: absolute;
+    left: auto;
+    right: 0;
+    width: min(100%, 18rem);
+    top: 100%;
+  }
+}
+
+header .utilities .backToStudio {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.65rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid #ffffff50;
+  border-radius: 0.55rem;
+  white-space: nowrap;
+}
+header .utilities .backToStudio:hover {
+  background: #ffffff18;
+}
+@media (max-width: 490px) {
+  header > div:has(.backToStudio) > b {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }

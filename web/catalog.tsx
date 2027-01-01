@@ -346,13 +346,10 @@ const index = [
   ],
   ['History', 'Open proofs, archive and restore'],
   ['Run defaults', 'Pages per journey, timeout, phone and desktop widths'],
-  ['Rules', 'Advanced run settings, YAML import and export'],
+  ['Rules', 'Run settings, YAML import and export'],
   ['Schedule', 'Schedule a sample or cancel future runs'],
   ['Workspace', 'New workspace, rename and defaults for new projects'],
-  [
-    'Application',
-    'Quiet mode, Percy, software updates, signed-in access and Capture for Chrome',
-  ],
+  ['Application', 'Quiet mode, Percy and software updates'],
 ]
 export function Directory({
   activeProject,
@@ -392,15 +389,17 @@ export function Directory({
             : 'Projects',
   )
   const [tab, tabTo] = useState(
-    entry === '#settings/defaults'
-      ? 'Run defaults'
-      : entry === '#settings/rules'
-        ? 'Rules'
-        : entry === '#settings/schedule'
-          ? 'Schedule'
-          : entry === '#settings/connections'
-            ? 'Connections'
-            : 'General',
+    entry === '#settings/history'
+      ? 'History'
+      : entry === '#settings/defaults'
+        ? 'Run defaults'
+        : entry === '#settings/rules'
+          ? 'Rules'
+          : entry === '#settings/schedule'
+            ? 'Schedule'
+            : entry === '#settings/connections'
+              ? 'Connections'
+              : 'General',
   )
   const [org, setOrg] = useState(
     active ? active.workspace || '' : c.workspaces[0]?.id || '',
@@ -416,7 +415,14 @@ export function Directory({
     c.workspaces.find((g) => g.id === org)?.defaultDestination || 'local'
   const [sourceToLink, pickSource] = useState('')
   const [edit, setEdit] = useState(
-      kept?.edit || (entry === '#settings/connections' && active?.id) || '',
+      kept?.edit ||
+        ([
+          '#settings/project',
+          '#settings/history',
+          '#settings/connections',
+        ].includes(entry) &&
+          active?.id) ||
+        '',
     ),
     [status, say] = useState(''),
     [busy, lock] = useState(false)
@@ -428,7 +434,25 @@ export function Directory({
 
   const [copied, markCopied] = useState(false)
   const [choice, choose] = useState(kept?.values.destination || '')
-  const [storage, select] = useState('')
+  const [storage, select] = useState(
+    entry === '#settings/history' &&
+      active &&
+      allowed.includes(activeProject || home.project)
+      ? activeProject || home.project
+      : '',
+  )
+  useEffect(() => {
+    if (tab === 'History' && p) {
+      const keys = p.sources
+        .map((s) => s.key)
+        .filter((k) => allowed.includes(k))
+      select(
+        keys.find((k) => k === (activeProject || home.project)) ||
+          keys[0] ||
+          '',
+      )
+    }
+  }, [tab, p?.id, activeProject, home.project])
   const [proofs, show] = useState<
     { id: string; title: string; phase: string }[]
   >([])
@@ -641,6 +665,33 @@ export function Directory({
   const value = (key: string, saved?: string) => kept?.values[key] ?? saved
   return (
     <section ref={section} className="panel directory">
+      <div className="scopeNote">
+        {p
+          ? 'Project settings · ' +
+            (c.workspaces.find((g) => g.id === p.workspace)?.name ||
+              'Individual projects')
+          : w
+            ? 'Workspace settings · ' + w.name
+            : edit === 'workspace'
+              ? 'Workspace setup'
+              : edit
+                ? 'Project setup'
+                : area === 'Application'
+                  ? 'Application settings · Applies to all projects'
+                  : area === 'Workspace'
+                    ? 'Workspace defaults · ' +
+                      (c.workspaces.find((g) => g.id === org)?.name ||
+                        'Individual projects') +
+                      ' · For new projects'
+                    : area === 'Tools'
+                      ? 'Project settings · ' +
+                        display(c, activeProject || home.project)
+                      : area === 'Find a setting'
+                        ? 'Search all settings'
+                        : area === 'Connections'
+                          ? 'Connections · Choose a project'
+                          : 'Project directory · Choose a project to change its settings'}
+      </div>
       <div className="line">
         <h2 id="project-settings" tabIndex={-1}>
           {p
@@ -670,9 +721,9 @@ export function Directory({
           Find a setting
         </button>
       </div>
-      {!edit && (
+      {!edit && area !== 'Application' && (
         <div className="configTabs">
-          {['Projects', 'Connections', 'Workspace', 'Application'].map((t) => (
+          {['Projects', 'Connections', 'Workspace'].map((t) => (
             <button
               key={t}
               aria-pressed={area === t}
@@ -718,6 +769,11 @@ export function Directory({
             ))}
           </div>
         </>
+      )}
+      {p && p.id === active?.id && tab === 'General' && (
+        <p>
+          <a href="#agents">Agent setup for {p.name}</a>
+        </p>
       )}
       <p role="status">{status}</p>
       {p && tab === 'Connections' && (
@@ -1457,9 +1513,11 @@ export function Directory({
                 {allowed.includes(s.key) ? (
                   <div className="configTools">
                     <button onClick={() => go(s.key)}>Open proofs</button>
-                    <button className="light" onClick={() => select(s.key)}>
-                      Manage proofs in {s.name}
-                    </button>
+                    {storage !== s.key && (
+                      <button className="light" onClick={() => select(s.key)}>
+                        Manage proofs in {s.name}
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <StorageSetup
@@ -1470,8 +1528,11 @@ export function Directory({
                 )}
                 {storage === s.key &&
                   proofs.map((a) => (
-                    <div key={a.id} className="line">
-                      <span>{a.title}</span>
+                    <div key={a.id} className="line historyItem">
+                      <span>
+                        {a.title}
+                        {p.proofs.includes(a.id) ? ' · Archived' : ''}
+                      </span>
                       <button
                         className="light"
                         disabled={['active', 'running'].includes(a.phase)}
