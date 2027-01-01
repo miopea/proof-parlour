@@ -85,7 +85,8 @@ try {
   )
   assert.equal(await width.inputValue(), '')
   await page.goto(address + '/#inbox')
-  await page.getByRole('link', { name: 'Full workspace tools' }).click()
+  await page.locator('#inboxScope').waitFor()
+  await page.goto(address + '/classic#inbox')
   await page.locator('#navInbox[aria-current=page]').waitFor()
   // Both interfaces, and the text that points to them, use the same page names.
   const classicNames = (
@@ -164,7 +165,10 @@ try {
   await button('Review finding').waitFor()
   // Tabbing backwards must not leave a focused control behind the pinned navigation.
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.getByRole('link', { name: 'Full workspace tools' }).focus()
+  await page.locator('footer').evaluate((e) => {
+    e.tabIndex = -1
+    e.focus()
+  })
   let stops = 0
   for (; stops < 100; stops++) {
     await page.keyboard.press('Shift+Tab')

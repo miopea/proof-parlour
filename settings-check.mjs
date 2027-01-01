@@ -78,6 +78,7 @@ try {
     await p.getByText('Edit rules').waitFor()
     await click('Projects')
   }
+  await click('Find a setting')
   await click('Application')
   assert.equal(await p.evaluate(() => window.checks), undefined)
   await p.getByRole('checkbox').check()

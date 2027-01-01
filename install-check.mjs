@@ -281,6 +281,8 @@ try {
     .getByRole('button', { name: 'Open proofs', exact: true })
     .waitFor()
   cli('monitor-project', steps[0][2], 'off')
+  await page.locator('header .percyHome').press('Enter')
+  await page.getByRole('heading', {name:'Dashboard', level:1}).waitFor()
   await page.locator('#workspaceNav a[href="#campaigns"]').click()
   const job = spawn(binary, ['run'], { cwd: workspace, env })
   let output = ''
@@ -337,6 +339,10 @@ try {
   })
   assert.equal(cli('brief', id).decisions.agents, 1)
   await page.reload()
+  await page.getByRole('button', {name: 'Retests and comments'}).click()
+  await page.locator('#report details[id^=finding-] summary').first().click()
+  await page.locator('#report details[open]').getByText('Add comment or update').first().waitFor()
+  await page.reload()
   await page
     .locator('.findingSummary')
     .filter({ hasText: 'Waiting' })
@@ -389,9 +395,25 @@ try {
       'Agent setup',
       'Help',
     ]) {
-      if (['Passages', 'Tools', 'Agent setup', 'Help'].includes(name))
-        await page.locator('.moreNav summary').click()
-      await page.getByRole('link', { name, exact: true }).first().click()
+      if (
+        ['Settings', 'Passages', 'Tools', 'Agent setup', 'Help'].includes(name)
+      ) {
+        if (name === 'Agent setup') {
+          assert.equal(await page.locator('#workspaceNav').count(), 0)
+          await page.getByRole('link', { name: 'Back to Studio' }).click()
+          await page.getByRole('heading', { name: 'Tools', level: 1 }).waitFor()
+          await page.locator('#workspaceNav').waitFor()
+        }
+        const project =
+          ['Passages', 'Agent setup'].includes(name) &&
+          (await page.locator('.projectMenu').count())
+        await page
+          .locator(project ? '.projectMenu summary' : '.globalMenu summary')
+          .click()
+      }
+      if (name === 'Settings')
+        await page.locator('.moreNav a[href="#settings"]').click()
+      else await page.getByRole('link', { name, exact: true }).first().click()
       await page.getByRole('heading', { name, level: 1 }).waitFor()
       assert.ok(
         await page.evaluate(
@@ -433,6 +455,13 @@ try {
     .fill('One\nTwo\nThree')
   await page.getByRole('button', { name: 'Compare text' }).click()
   await page.getByText(/The passages match/).waitFor({ timeout: 5000 })
+  await page.locator('#quickCheck summary').click()
+  const passageText = 'Test the the repeated word.'
+  await page.locator('#quickText').fill(passageText)
+  await page.locator('#checkText').click()
+  await page.locator('#makeDraft').click()
+  await page.locator('#captureQuote').waitFor()
+  assert.equal(await page.locator('#captureQuote').inputValue(), passageText)
   await page.goto(address + '/#settings/defaults')
   await page.getByLabel('Phone width in pixels').fill('400')
   await page.goto(address + '/#tools')
