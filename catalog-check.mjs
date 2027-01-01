@@ -121,10 +121,12 @@ try {
     .selectOption({ label: 'development' })
   await click('Save changes')
   await click('Manage Sample site')
+  await click('Standards')
   assert.equal(
     await panel.getByLabel('House style and terminology').inputValue(),
     'Sentence case',
   )
+  await click('General')
   // Entries survive another view, and an invalid one is named and focused.
   await panel.getByLabel('Project name').fill('Product')
   await panel.getByLabel('Domains').fill('example.org, not a domain')
@@ -143,6 +145,7 @@ try {
   await button('Manage Product').waitFor()
   await page.reload()
   await press('Manage Product', panel.locator('[name=name]'))
+  await click('Connections')
   await panel
     .getByLabel('Preferred reporting destination')
     .selectOption('swarm')
@@ -152,15 +155,20 @@ try {
     .waitFor()
   await click('Recheck access')
   await panel.getByText('Local settings checked. Nothing sent.').waitFor()
-  await click('Close setup')
+  await click('‹ Projects')
   await press('Manage Product', panel.locator('[name=name]'))
+  await click('Connections')
   await panel
     .getByLabel('Preferred reporting destination')
     .selectOption('local')
   await click('Save changes')
+  await panel.getByText(/Saved locally. Access/).waitFor()
+  await click('‹ Projects')
   await press('Manage Product', panel.locator('[name=name]'))
-  await press('Archive project', button('Manage Product'))
-  await click('Manage Product')
+  await click('History')
+  await click('Archive project')
+  await click('Archived projects')
+  await click('Restore options')
   await click('Restore project')
   await panel.getByRole('button', { name: 'Manage Product' }).waitFor()
   // A project without storage says so instead of naming a command that cannot work here.
@@ -205,6 +213,7 @@ try {
   await page.goto('http://127.0.0.1:' + port + '/#settings')
   await page.reload()
   // A fractional page count is refused instead of being rounded.
+  await click('Run defaults')
   const pages = page.getByLabel('Pages per journey')
   await pages.fill('2.5')
   await page.getByRole('button', { name: 'Save settings' }).click()

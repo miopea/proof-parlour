@@ -58,7 +58,7 @@ try {
   const button = (name) =>
     page.getByRole('button', { name, exact: true }).first()
   await page.goto(address)
-  await page.getByText(/Disposable sandbox/).waitFor()
+  await page.getByText(/Temporary sample workspace/).waitFor()
   assert.equal(await page.locator('header small').first().isVisible(), true)
   assert.equal(
     await page.evaluate(
@@ -95,6 +95,7 @@ try {
   assert.doesNotMatch(await page.locator('main').innerText(), oldNames)
   await page.goto(address + '/#dashboard')
   await page.getByRole('link', { name: 'Follow-up' }).waitFor()
+  await page.locator('.moreNav summary').click()
   const studioNames = await page
     .getByRole('navigation')
     .getByRole('link')
@@ -102,7 +103,14 @@ try {
   assert.ok(classicNames.length >= 7)
   for (const name of classicNames)
     assert.ok(studioNames.includes(name), name + ' is not in Studio navigation')
-  for (const hash of ['agents', 'help', 'inbox', 'tools', 'settings', 'results']) {
+  for (const hash of [
+    'agents',
+    'help',
+    'inbox',
+    'tools',
+    'settings',
+    'results',
+  ]) {
     await page.goto(address + '/#' + hash)
     await page.waitForFunction((h) => location.hash === '#' + h, hash)
     assert.doesNotMatch(await page.locator('main').innerText(), oldNames, hash)
@@ -125,27 +133,25 @@ try {
   await button('Compare text').click()
   await page.getByText(/The passages match/).waitFor()
   await page.goto(address + '/#agents')
-  await page.getByText(/Agents cannot connect to this temporary/).waitFor()
+  await page.getByText(/Plan a proof/).waitFor()
   await page
-    .getByRole('paragraph')
-    .getByRole('link', { name: 'Proofs', exact: true })
+    .locator('.setupFlow')
+    .getByRole('link', { name: 'Run sample', exact: true })
     .click()
   await button('Run sample').waitFor()
   await page.goto(address + '/#dashboard')
-  await page.getByText(/Proof Parlour checks a website for mistakes/).waitFor()
+  await page.getByText(/Try a sample proof/).waitFor()
   assert.equal(
     await page.locator('.ppIntro a', { hasText: 'Agent setup' }).count(),
     0,
   )
   await button('Run sample').click()
   await page.waitForFunction(() => location.hash === '#campaigns')
-  await button('View findings').waitFor({ timeout: 30000 })
+  await button('Review findings').waitFor({ timeout: 30000 })
   await page.waitForFunction(() => document.activeElement.id === 'run-state')
   await page.goto(address + '/#dashboard')
   await page.getByText('Your latest run', { exact: true }).waitFor()
-  const { history } = await (
-    await page.request.get(address + '/runs')
-  ).json()
+  const { history } = await (await page.request.get(address + '/runs')).json()
   assert.ok(history[0].waiting > 0)
   await page
     .getByText(
@@ -154,6 +160,7 @@ try {
     .waitFor()
   await button('Review findings').click()
   await page.waitForFunction(() => location.hash === '#results')
+  await page.locator('.findingSummary').first().click()
   await button('Review finding').waitFor()
   // Tabbing backwards must not leave a focused control behind the pinned navigation.
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -185,9 +192,22 @@ try {
     await activity.evaluate((el) => el === document.activeElement),
     true,
   )
-  await button('View findings').click()
+  await button('Review findings').click()
+  for (const row of await page
+    .locator('.findingSummary')
+    .first()
+    .waitFor()
+    .then(() => page.locator('.findingSummary').all())) {
+    await row.click()
+    if (
+      await page
+        .getByText(/Missing from the new build: “Carry a printed map.”/)
+        .count()
+    )
+      break
+  }
   await page
-    .getByText('Missing from the new build: “Carry a printed map.”')
+    .getByText(/Missing from the new build: “Carry a printed map.”/)
     .first()
     .waitFor()
   await button('Review finding').click()
@@ -255,6 +275,8 @@ try {
     false,
   )
   await other.goto(address + '/#results')
+  const activeSelector = '#finding-' + first.item + ' .findingSummary'
+  await other.locator(activeSelector).click()
   await other.getByRole('button', { name: 'Take over review' }).click()
   await other.getByText('Your review in this tab').waitFor()
   await other.getByLabel('Review note').fill('Saved before closing')
@@ -267,13 +289,12 @@ try {
   await page.goto(address + '/#campaigns')
   assert.equal(await button('Run sample').isDisabled(), true)
   await button('Release open review').click()
-  await page.waitForFunction(
-    () => document.activeElement.id === 'run-state',
-  )
+  await page.waitForFunction(() => document.activeElement.id === 'run-state')
   assert.equal(await held(page), null)
   assert.equal(await button('Run sample').isDisabled(), false)
   const next = await browser.newPage()
   await next.goto(address + '/#results')
+  await next.locator(activeSelector).click()
   await next.getByRole('button', { name: 'Review finding' }).first().click()
   await next.getByLabel('Review note').waitFor()
   assert.equal(
@@ -281,9 +302,10 @@ try {
     'Saved before closing',
   )
   await next.getByRole('button', { name: 'Release', exact: true }).click()
-  await next.getByText('Released.').waitFor()
+  await next.getByText(/Review released/).waitFor()
   await next.close()
   await page.goto(address + '/#results')
+  await page.locator(activeSelector).click()
   await button('Review finding').click()
   await note.waitFor()
   await note.fill('Check contrast')
@@ -306,13 +328,17 @@ try {
   assert.equal(await note.inputValue(), 'Check contrast')
   await button('Confirm').click()
   await page.waitForFunction(() => document.activeElement.tagName === 'ARTICLE')
+  await page.locator('article:focus .findingSummary').click()
   await page.getByText('Correct a decision', { exact: true }).first().click()
   await page.getByLabel('Reason for correction').first().fill('Wrong selection')
   await page.getByLabel('New decision').first().selectOption('dismissed')
   await button('Correct decision').click()
   await page.getByText(/Decision corrected\. The earlier/).waitFor()
   await page.reload()
-  await page.getByText(/Decision corrected from confirmed to dismissed/).waitFor()
+  await page.locator(activeSelector).click()
+  await page
+    .getByText(/Decision corrected from confirmed to dismissed/)
+    .waitFor()
   await page.getByText(/Earlier note: Check contrast/).waitFor()
   await page.locator('article .tag', { hasText: 'Dismissed' }).waitFor()
   await button('Compare & export').click()
@@ -349,7 +375,7 @@ try {
   await button('Run sample').click()
   const recent = page
     .locator('section')
-    .filter({ has: page.getByRole('heading', { name: 'Recent runs' }) })
+    .filter({ has: page.getByRole('heading', { name: 'Earlier runs' }) })
   await recent
     .getByText(/^Replaced · \d+ not reviewed$/)
     .waitFor({ timeout: 30000 })
@@ -363,6 +389,7 @@ try {
     .waitFor()
   await button('Run sample').click()
   page.once('dialog', (d) => d.accept())
+  await page.getByText('Run options', { exact: true }).click()
   await button('Stop run').click()
   await page.getByText('Cancelled by the operator', { exact: true }).waitFor()
   assert.equal(

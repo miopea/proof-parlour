@@ -4,6 +4,16 @@ For local exports and optional GitHub Issues or HTTP delivery, start with [Repor
 
 Reference for people who already have Proof Parlour running. New here? Start with [README.md](README.md).
 
+## Finding a setting
+
+Choose **Settings → Projects** and select a workspace. The project name opens its settings. The last column shows what needs attention. **Find a setting** searches by task, including YAML, access and scheduling.
+
+- **Workspace** sets the initial destination for newly created projects. Existing projects keep their explicit choices.
+- **Connections** shows where reports go. Saving a preference, configuring a provider and checking access are separate operations. A missing authorization can be copied to your operator. Never enter credentials in Studio.
+- **Storage** shows source keys and CLI instructions. **History** contains archive and restore controls. **Standards** contains editorial, design, coverage and handoff instructions.
+- **Run defaults**, **Rules** and **Schedule** apply to the active storage. Open another project's Studio to change its run settings.
+- **Application** contains appearance and access tools. Installed local releases can check the signed stable feed on demand or once daily while Studio is visible. The daily check is opt-in per browser. Install and rollback remain explicit terminal operations.
+
 **Everyday use**
 [Studio views](#finding-your-way-around-studio) ·
 [Proof modes](#choose-a-proof-mode) ·
@@ -64,7 +74,7 @@ For a single-site proof, start in your CLI agent with a visitor goal such as "Ex
 
 ### Workspaces and projects
 
-Open **Settings → Workspaces & projects** in your main Studio. Create an optional workspace for an organization, then create a project for each application. Select unassigned storage to adopt existing proofs. Use Manage to rename, move, archive or restore a project and manage proof history. Editing labels never moves databases. Settings are visible to Studio viewers. Store profile names only. A new project shows one command to run in a terminal, with a Copy button. It creates the project's storage and lets **everyone who can open this Studio** view it. For a confidential project, run only the first half, `proofparlour --project KEY setup chromium`, and use that project's own Studio.
+Open **Settings → Projects** in your main Studio. Create an optional workspace for an organization, then create a project for each application. Select unassigned storage to adopt existing proofs. Use Manage to rename, move, archive or restore a project and manage proof history. Editing labels never moves databases. Settings are visible to Studio viewers. Store profile names only. A new project shows one command to run in a terminal, with a Copy button. It creates the project's storage and lets **everyone who can open this Studio** view it. For a confidential project, run only the first half, `proofparlour --project KEY setup chromium`, and use that project's own Studio.
 
 For installed workers the directory lives in the main Studio database. A non-default installation can put its main storage key alone in `~/.local/share/proofparlour/catalog-home`. After the mode question, send `{"action":"resolve-project","hints":["example.org/app"],"blind":true}` on stdin to `proofparlour --project HOME_KEY explore reporting`. Blind resolution omits linked history. For known history use blind false. Match aliases and repositories exactly, with the longest domain path taking precedence on shared hosts. Ask when matches conflict. The proof-interview skill documents versioned project registration and project-link. Studio only offers connected storage in the project picker. A catalog entry does not provision credentials, change delivery permissions or share a database.
 
@@ -400,7 +410,7 @@ Allowed provider labels are openai, anthropic, bedrock and native-cli. Requests 
 
 ## Check signed-in access
 
-In hosted Studio, open **Settings → Check signed-in access** and select **Check access**. This reads the project's settings under your current membership and shows your role, build and staff inbox retention. Operators also see whether a separate reviewer, an agent identity and a public comparison approval are configured. These indicators cannot verify runner approval or external delivery. An expired sign-in or revoked membership clears the workspace when detected. Save work before switching accounts.
+In hosted Studio, open **Settings → Application → Signed-in access and Capture for Chrome** and select **Check access**. This reads the project's settings under your current membership and shows your role, build and staff inbox retention. Operators also see whether a separate reviewer, an agent identity and a public comparison approval are configured. These indicators cannot verify runner approval or external delivery. An expired sign-in or revoked membership clears the workspace when detected. Save work before switching accounts.
 
 For a live acceptance check, use separate designated operator and reviewer accounts in isolated browser contexts. Check the expected project and role, verify only the operator can see setup and launch, then sign out and confirm protected content disappears on refresh. Never copy a personal browser profile or send login secrets through chat. The automated hosted test uses simulated App Service identities and separate browser contexts.
 
@@ -970,7 +980,7 @@ The synthetic swarm-check.mjs exercises selection, scope refusal, review, duplic
 
 Open **Review**. A connected Issue Reporting project opens with **Ready** when it has prepared previews. Review includes the linked passes and shows the destination above the queues. If the proof is local, check the destination and explicitly choose Issue Reporting before preparing drafts.
 
-1. In **Ready**, choose **Review 50 for Issue Reporting** to review the eligible reports on the displayed page. Check individual rows to use a smaller batch. Repeated titles stay in the batch. Use **Compare matching titles** to compare languages, locations and evidence. **Remove from batch** leaves a preview in Ready.
+1. In **Ready**, check individual reports or use **Select page**. Choose **Select all matching reports** to extend the selection across pages. Review the selected count before choosing **Review**. Repeated titles stay in the batch. Use **Compare matching titles** to compare languages, locations and evidence. **Remove from batch** leaves a preview in Ready.
 2. Read the batch previews. **Back to list** returns to your queue. Check the paths, evidence, duplicates and privacy. Checking the verification box enables **Confirm sending** on the same screen.
 3. Check the destination, count and titles. Only **Confirm sending** starts delivery. Keep the tab open. Stopping waits for the current response.
 4. Check the batch summary and **View receipts**. **Submitted** keeps confirmed receipts after reload. Use **Review holds** to resolve possible duplicates or uncertain deliveries separately.
@@ -1039,9 +1049,9 @@ The isolated Studio suite exercises local decisions, restoration, destination co
 
 ### Large proofs and reporting access
 
-In Settings, manage the project, choose a reporting preference and save. Check the site or board shown for each source. If setup is missing, copy the authorization request into the operator's CLI session, then recheck access. This checks local configuration only. A grant still belongs to the destination administrator. Studio neither sends a test report nor collects integration credentials. Jira is a manual handoff.
+Open **Settings → Connections**, choose the project, select a preferred destination and save. Check the site or board shown for each source. If setup is missing, copy the authorization request into the operator's CLI session, then recheck access. This checks local configuration only. A grant still belongs to the destination administrator. Studio neither sends a test report nor collects integration credentials. Jira is a manual handoff.
 
-Swarm shows the original proof and linked same-build follow-ups together. Search or filter before selecting. Swarm edits live in the local reporting ledger. The evidence is unchanged. Preview up to 100 eligible drafts at once. Check the exact repository and selected titles, including other pages of the preview, before confirming. Use Submitted to inspect receipts. An uncertain submission can only be retried with the original request details.
+Swarm shows the original proof and linked same-build follow-ups together. Search or filter before selecting. Swarm edits live in the local reporting ledger. The evidence is unchanged. Select the page or all eligible drafts. One confirmation covers the reviewed selection. Studio sends groups of up to 50 and stops if a group lacks receipts. Check the exact repository and selected titles, including other pages of the preview, before confirming. Use Submitted to inspect receipts. An uncertain submission can only be retried with the original request details.
 
 Automated coverage uses disposable data and a simulated Swarm endpoint. The browser fixture exercises 243 findings, local edits and dismissal, paging, pass selection and changing the active search. It does not verify a live provider grant.
 
@@ -1071,11 +1081,11 @@ A link activation needs a confirmed destination. When an open investigation inco
 
 In Studio Review, start with Defects, then Compare. Check repeated symptoms across sites within scope, languages and parts of a series, including timing differences in player displays. Keep each distinct remedy separate. For Editorial, filter language, publication path and chapter before selecting drafts. A named chapter is inferred from a title. Verify source quotations and arithmetic. File translation findings with the page language, source and observed wording. Flag uncertain meaning as a question. Ticket owners decide whether a language review is needed. Do not require or claim fluent review at submission. Separate suggestions and open questions. Review claims about personal data in context and never include credentials. Preserve approved prototypes. Use Engineering for a local handoff with linked reproductions. Code notes are never public reports. Distinguish candidate matches on other paths from confirmed same-route reproductions.
 
-In Review, open Pending. Drafts, Needs edits, Held and Local engineering have separate counts and lists. Pending opens the first populated group, starting with Drafts. Choose 10, 25, 50 or 100 rows per page. Select all drafts on this page selects the displayed drafts. Back to list returns to the original list. Ready also selects previews from the displayed page.
+In Review, open Pending. Drafts, Needs edits, Held and Local engineering have separate counts and lists. Pending opens the first populated group, starting with Drafts. Choose 10, 25, 50 or 100 rows per page. Select all drafts on this page selects the displayed drafts. Back to list returns to the original list. Ready starts with nothing selected. Select a page to reveal the option to include every eligible match.
 
-Use **Group by** to arrange findings by page, language, category, severity or title. **Select group** includes eligible rows in that group on the displayed page. Select additional groups to build a batch. Changing pages or filters clears the selection. Use **Rows per page** for up to 100. **Combine or dismiss** is optional. Combine only when one fix covers every example.
+Use **Group by** to arrange findings by page, language, category, severity or title. **Select group** includes eligible rows in that group on the displayed page. Select additional groups to build a batch. Paging preserves the selection. Changing filters clears it. Use **Rows per page** for up to 100. **Combine or dismiss** is optional. Combine only when one fix covers every example.
 
-Prepare previews locally. The batch stays selected. Inspect the selected previews, confirm privacy and check the destination and count. Selection and local preview preparation do not grant permission to send. Stop after the current report if needed. Count only receipts as filed. Review holds before retrying. Do not deliver, copy out or submit anything without explicit permission.
+Prepare previews locally. The batch stays selected. Inspect the selected previews, confirm privacy and check the destination and count. Selection and local preview preparation do not grant permission to send. Stop after the current report if needed. Count only receipts as filed. After an interruption, check the uncertain report’s receipt separately. Review remaining unsent reports to continue with only those that were never attempted. Confirm the revised count again. Review holds before retrying. Do not deliver, copy out or submit anything without explicit permission.
 
 ## Private production checks and follow-ups
 

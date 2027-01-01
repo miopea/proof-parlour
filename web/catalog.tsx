@@ -1,3 +1,4 @@
+import './settings.css'
 import { Connections, type Integration } from './connections'
 import { tasks, tool } from './tool'
 import React, { useState, useEffect, useRef } from 'react'
@@ -42,7 +43,7 @@ export type Catalog = {
   swarmTargets?: Record<string, string[]> | null
   swarmProjects?: string[] | null
   version: number
-  workspaces: { id: string; name: string }[]
+  workspaces: { id: string; name: string; defaultDestination?: string }[]
   projects: Profile[]
 }
 type Group = {
@@ -319,7 +320,43 @@ function StorageSetup({
     </div>
   )
 }
+const sections = [
+  'General',
+  'Connections',
+  'Storage',
+  'Standards',
+  'History',
+  'Run defaults',
+  'Rules',
+  'Schedule',
+]
+const index = [
+  [
+    'General',
+    'Project name, workspace, aliases, domains, repositories, environments and authentication profile',
+  ],
+  [
+    'Connections',
+    'Reporting destination, providers, display name, authorization and access checks',
+  ],
+  ['Storage', 'Connect storage, source keys and monitoring'],
+  [
+    'Standards',
+    'Standing proof instructions, terminology, references, design, coverage and handoff',
+  ],
+  ['History', 'Open proofs, archive and restore'],
+  ['Run defaults', 'Pages per journey, timeout, phone and desktop widths'],
+  ['Rules', 'Advanced run settings, YAML import and export'],
+  ['Schedule', 'Schedule a sample or cancel future runs'],
+  ['Workspace', 'New workspace, rename and defaults for new projects'],
+  [
+    'Application',
+    'Quiet mode, Percy, software updates, signed-in access and Capture for Chrome',
+  ],
+]
 export function Directory({
+  activeProject,
+  panels,
   c,
   home,
   installed,
@@ -327,6 +364,8 @@ export function Directory({
   update,
   go,
 }: {
+  activeProject?: string
+  panels: Record<string, React.ReactNode>
   c: Catalog
   home: HomeData
   installed: boolean
@@ -334,8 +373,51 @@ export function Directory({
   update: (c: Catalog) => void
   go: (k: string) => void
 }) {
+  const active = owner(c, activeProject || home.project)
   const [kept, keep] = useState(() => keptForm(c))
-  const [edit, setEdit] = useState(kept?.edit || ''),
+  const entry = kept ? '' : location.hash
+  const [area, areaTo] = useState(
+    entry === '#settings/workspace'
+      ? 'Workspace'
+      : [
+            '#settings/defaults',
+            '#settings/rules',
+            '#settings/schedule',
+          ].includes(entry)
+        ? 'Tools'
+        : entry === '#settings/application'
+          ? 'Application'
+          : entry === '#settings/connections'
+            ? 'Connections'
+            : 'Projects',
+  )
+  const [tab, tabTo] = useState(
+    entry === '#settings/defaults'
+      ? 'Run defaults'
+      : entry === '#settings/rules'
+        ? 'Rules'
+        : entry === '#settings/schedule'
+          ? 'Schedule'
+          : entry === '#settings/connections'
+            ? 'Connections'
+            : 'General',
+  )
+  const [org, setOrg] = useState(
+    active ? active.workspace || '' : c.workspaces[0]?.id || '',
+  )
+  const [search, filter] = useState('')
+  const [archived, archive] = useState(false)
+  const [query, find] = useState('')
+  const [dirty, mark] = useState(false)
+  const list = c.projects.filter(
+    (q) => (q.workspace || '') === org && !!q.archived === archived,
+  )
+  const preset =
+    c.workspaces.find((g) => g.id === org)?.defaultDestination || 'local'
+  const [sourceToLink, pickSource] = useState('')
+  const [edit, setEdit] = useState(
+      kept?.edit || (entry === '#settings/connections' && active?.id) || '',
+    ),
     [status, say] = useState(''),
     [busy, lock] = useState(false)
   const allowed = [home.project, ...home.monitors]
@@ -343,7 +425,7 @@ export function Directory({
   const [editRevision, revise] = useState(kept?.version ?? c.version)
   const p = c.projects.find((q) => q.id === edit)
   const w = c.workspaces.find((q) => q.id === edit)
-  const [access, requestAccess] = useState<string>('')
+
   const [copied, markCopied] = useState(false)
   const [choice, choose] = useState(kept?.values.destination || '')
   const [storage, select] = useState('')
@@ -379,17 +461,41 @@ export function Directory({
   }, [storage])
   const section = useRef<HTMLElement>(null)
   const moveFocus = useNextFocus(busy)
-  function change(id: string) {
+  function change(
+    id: string,
+    part = 'General',
+    next = 'Projects',
+    force = false,
+  ) {
+    if (
+      !force &&
+      (dirty || kept) &&
+      !window.confirm('Discard unsaved project changes?')
+    )
+      return
+    mark(false)
+    pickSource('')
+    areaTo(next)
+    tabTo(part)
+    markCopied(false)
+    filter('')
+    const target = c.projects.find((q) => q.id === id)
+    if (target) setOrg(target.workspace || '')
+
     // Opening a form focuses its name. Closing one returns to what opened it.
     moveFocus(() =>
       section.current?.querySelector<HTMLElement>(
-        id ? '[name=name]' : '[data-focus="' + edit + '"]',
+        id
+          ? part === 'General'
+            ? '[name=name]'
+            : '#project-settings'
+          : '[data-focus="' + edit + '"]',
       ),
     )
     sessionStorage.removeItem(formKey)
     keep(null)
     revise(c.version)
-    choose('')
+    choose(id === 'project' ? preset : '')
     setEdit(id)
     select('')
     say('')
@@ -398,7 +504,7 @@ export function Directory({
     moveFocus()
     lock(true)
     try {
-      const saved = await api<{ version: number }>('/reporting', {
+      const saved = await api<{ version: number; id: string }>('/reporting', {
         ...data,
         version: editRevision,
       })
@@ -407,22 +513,40 @@ export function Directory({
       update(fresh)
       const savedProject =
         'destination' in data && 'name' in data
-          ? fresh.projects.find((q) =>
-              p ? q.id === p.id : q.name === data.name,
-            )
+          ? fresh.projects.find((q) => q.id === saved.id)
           : undefined
-      if (!stay) change('')
+      if (!stay) {
+        const target = savedProject
+        if (target) setOrg(target.workspace || '')
+        else if ('name' in data) {
+          const group = fresh.workspaces.find((x) => x.name === data.name)
+          if (group) setOrg(group.id)
+        }
+        const setup =
+          target && !p && !target.sources.some((s) => allowed.includes(s.key))
+        change(
+          target &&
+            (setup ||
+              tab === 'Connections' ||
+              (!p && target.destination !== 'local'))
+            ? target.id
+            : '',
+          setup ? 'Storage' : 'Connections',
+          'Projects',
+          true,
+        )
+        if ('archived' in data) archive(false)
+        revise(fresh.version)
+      }
       if (
         savedProject &&
+        savedProject.sources.some((s) => allowed.includes(s.key)) &&
+        (tab === 'Connections' || !p) &&
         [tool.key, 'swarm'].includes(savedProject.destination)
       ) {
-        requestAccess(savedProject.id)
         markCopied(false)
-        say(
-          'Preference saved. Check access below before preparing a submission.',
-        )
+        say('Destination saved. Review access for each source below.')
       } else {
-        requestAccess('')
         say('Saved locally. Access and existing reports are unchanged.')
       }
     } catch {
@@ -477,10 +601,16 @@ export function Directory({
         'Repositories: use a repository name without credentials, ? or #.',
       ]
   }
-  const destination = choice || p?.destination || 'local'
+  const destination = choice || p?.destination || preset
   const keys = p?.sources.map((s) => s.key) || []
   const missing = keys.filter((k) => !c.swarmProjects?.includes(k))
-  const checked = c.projects.find((q) => q.id === access)
+  const checked =
+    p &&
+    tab === 'Connections' &&
+    destination === p.destination &&
+    ['swarm', tool.key].includes(p.destination)
+      ? p
+      : undefined
   const swarm = checked?.destination === 'swarm'
   const channel = swarm ? 'Swarm' : tool.base
   function destinations(k: string) {
@@ -511,87 +641,90 @@ export function Directory({
   const value = (key: string, saved?: string) => kept?.values[key] ?? saved
   return (
     <section ref={section} className="panel directory">
-      <h2>Workspaces &amp; projects</h2>
-      <p>
-        Group apps by organization or keep them independent. Each project keeps
-        its own proof history.
-      </p>
-      <p role="status">{status}</p>
-      {!edit && checked && (
-        <section className="connectionPanel" aria-label="Reporting access">
-          <h3>
-            {checked.name} · {channel}
-          </h3>
-          <p>
-            These are the local settings for each proof source. Access at the
-            destination is checked separately.
-          </p>
-          {checked.sources.map((q) => (
-            <div className="connectionLine" key={q.key}>
-              <b>{q.name || q.key}</b>
-              <span>{destinations(q.key).join(', ') || 'Setup required'}</span>
-            </div>
+      <div className="line">
+        <h2 id="project-settings" tabIndex={-1}>
+          {p
+            ? p.name
+            : w
+              ? 'Workspace settings'
+              : edit === 'workspace'
+                ? 'New workspace'
+                : edit
+                  ? 'New project'
+                  : area === 'Tools'
+                    ? tab
+                    : area}
+        </h2>
+        {edit && (
+          <button className="light" disabled={busy} onClick={() => change('')}>
+            ‹ Projects
+          </button>
+        )}
+        <button
+          className="light"
+          onClick={() => {
+            find('')
+            change('', 'General', 'Find a setting')
+          }}
+        >
+          Find a setting
+        </button>
+      </div>
+      {!edit && (
+        <div className="configTabs">
+          {['Projects', 'Connections', 'Workspace', 'Application'].map((t) => (
+            <button
+              key={t}
+              aria-pressed={area === t}
+              onClick={() => {
+                archive(false)
+                change('', 'General', t)
+              }}
+            >
+              {t}
+            </button>
           ))}
-          {((!swarm && c.staffError) || (swarm && c.swarmTargets === null)) && (
-            <p role="alert">
-              Check the integration settings and file permissions with the
-              operator.
-            </p>
-          )}
-          {!checked.sources.length ? (
-            <p>Attach a proof source before requesting access.</p>
-          ) : unavailable.length ? (
-            <>
-              <p>
-                Authorize these sources with your operator or CLI worker. Review
-                the request before sharing it.
-              </p>
-              <blockquote>{setupText}</blockquote>
+        </div>
+      )}
+      {p && (
+        <>
+          <label>
+            Switch project
+            <select value={p.id} onChange={(e) => change(e.target.value, tab)}>
+              {c.projects
+                .filter((q) => !q.archived || q.id === p.id)
+                .map((q) => (
+                  <option key={q.id} value={q.id}>
+                    {c.workspaces.find((g) => g.id === q.workspace)?.name ||
+                      'Individual projects'}{' '}
+                    / {q.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <div className="configTabs">
+            {sections.map((t) => (
               <button
-                type="button"
+                key={t}
+                aria-pressed={t === tab}
                 disabled={busy}
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(setupText)
-                    markCopied(true)
-                  } catch {
-                    say('Select and copy the request above.')
-                  }
+                onClick={() => {
+                  tabTo(t)
+                  say('')
                 }}
               >
-                {copied
-                  ? 'Copied · paste into your worker'
-                  : 'Copy authorization request'}
+                {t}
               </button>
-            </>
-          ) : (
-            <p>
-              All sources are configured. Review the destination and selection
-              before sending.
-            </p>
-          )}
-          <button
-            className="light"
-            disabled={busy}
-            onClick={async () => {
-              lock(true)
-              try {
-                update(await api<Catalog>('/reporting', { action: 'catalog' }))
-                markCopied(false)
-                say('Local settings checked. Nothing sent.')
-              } catch {
-                say('Could not check local settings. Try again.')
-              } finally {
-                lock(false)
-              }
-            }}
-          >
-            Recheck access
-          </button>
-          <button className="light" onClick={() => requestAccess('')}>
-            Close setup
-          </button>
-        </section>
+            ))}
+          </div>
+        </>
+      )}
+      <p role="status">{status}</p>
+      {p && tab === 'Connections' && (
+        <p>
+          Choose where new reports go. Save a change here before setting up the
+          provider or checking access. Nothing is sent.
+        </p>
       )}
       {edit && editRevision !== c.version && (
         <p role="alert">
@@ -601,102 +734,217 @@ export function Directory({
       <fieldset disabled={busy}>
         {!edit ? (
           <>
-            <div className="line">
-              <button data-focus="project" onClick={() => change('project')}>
-                New project
-              </button>
-              <button
-                className="light"
-                data-focus="workspace"
-                onClick={() => change('workspace')}
-              >
-                New workspace
-              </button>
-            </div>
-            {[...c.workspaces, { id: null, name: 'Individual projects' }].map(
-              (w) => (
-                <div key={w.id || 'none'} className="directoryGroup">
-                  <div className="line">
-                    <h3>{w.name}</h3>
-                    {w.id && (
+            {area === 'Find a setting' && (
+              <>
+                <label>
+                  Search settings
+                  <input
+                    type="search"
+                    value={query}
+                    placeholder="Try storage, access or YAML"
+                    onChange={(e) => find(e.target.value)}
+                  />
+                </label>
+                {index
+                  .filter((r) =>
+                    r.join(' ').toLowerCase().includes(query.toLowerCase()),
+                  )
+                  .map(([name, desc]) => (
+                    <div className="settingRow" key={name}>
                       <button
                         className="light"
-                        data-focus={w.id}
-                        onClick={() => change(w.id!)}
+                        onClick={() => {
+                          if (!sections.includes(name))
+                            change('', 'General', name)
+                          else if (name in panels) change('', name, 'Tools')
+                          else if (active) change(active.id, name)
+                          else if (name === 'General') change('project')
+                          else {
+                            change('')
+                            say(
+                              'Choose or create a project to edit ' +
+                                name +
+                                '.',
+                            )
+                          }
+                        }}
                       >
-                        Rename workspace
+                        {name}
                       </button>
-                    )}
-                  </div>
-                  {c.projects
-                    .filter((q) => q.workspace === w.id)
-                    .map((q) => {
-                      const first = q.sources.find((s) =>
-                        allowed.includes(s.key),
-                      )
-                      return (
-                        <React.Fragment key={q.id}>
-                          <div className="line">
-                            <span>
-                              <strong>{q.name}</strong>
-                              {q.archived ? ' · Archived' : ''}
-                              <br />
-                              {routing(
-                                c,
-                                q.destination,
-                                q.sources.map((s) => s.key),
-                              )}
-                              {!first && ' · Storage not connected'}
-                            </span>
-                            <div>
-                              {!q.archived &&
-                                ['swarm', tool.key].includes(q.destination) && (
-                                  <button
-                                    className="light"
-                                    onClick={() => {
-                                      requestAccess(q.id)
-                                      markCopied(false)
-                                      section.current?.scrollIntoView({
-                                        block: 'start',
-                                      })
-                                    }}
-                                  >
-                                    Check access for {q.name}
-                                  </button>
-                                )}
-                              {first && !q.archived && (
-                                <button
-                                  className="light"
-                                  onClick={() => go(first.key)}
-                                >
-                                  Open
-                                </button>
-                              )}{' '}
-                              <button
-                                data-focus={q.id}
-                                onClick={() => change(q.id)}
-                              >
-                                Manage {q.name}
-                              </button>
-                            </div>
-                          </div>
-                          {!first && !q.archived && (
-                            <details open>
-                              <summary>Connect storage for {q.name}</summary>
-                              <StorageSetup
-                                storage={q.sources[0].key}
-                                home={home.project}
-                                installed={installed}
-                              />
-                            </details>
-                          )}
-                        </React.Fragment>
-                      )
-                    })}
-                </div>
-              ),
+                      <span>{desc}</span>
+                    </div>
+                  ))}
+                {!index.some((r) =>
+                  r.join(' ').toLowerCase().includes(query.toLowerCase()),
+                ) && <p>No settings match. Try “project” or “access”.</p>}
+              </>
             )}
-            {unused.length > 0 && (
+            {['Projects', 'Connections', 'Workspace'].includes(area) && (
+              <>
+                <div className="configTools">
+                  <label>
+                    Workspace
+                    <select
+                      value={org}
+                      onChange={(e) => {
+                        setOrg(e.target.value)
+                        filter('')
+                        archive(false)
+                      }}
+                    >
+                      {c.workspaces.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}
+                        </option>
+                      ))}
+                      <option value="">Individual projects</option>
+                    </select>
+                  </label>
+                  <button
+                    className="light"
+                    data-focus="workspace"
+                    onClick={() => change('workspace')}
+                  >
+                    New workspace
+                  </button>
+                  {area === 'Workspace' && org && (
+                    <button data-focus={org} onClick={() => change(org)}>
+                      Rename workspace
+                    </button>
+                  )}
+                  {area !== 'Workspace' && (
+                    <button
+                      data-focus="project"
+                      onClick={() => change('project')}
+                    >
+                      New project
+                    </button>
+                  )}
+                </div>
+                {area === 'Workspace' ? (
+                  <>
+                    <h3>
+                      New projects · {routing(c, preset, []).split(' · ')[0]}
+                    </h3>
+                    {org ? (
+                      <button className="light" onClick={() => change(org)}>
+                        Edit default destination
+                      </button>
+                    ) : (
+                      <p>Choose a named workspace to set a default.</p>
+                    )}
+                    <p>
+                      This preselects a destination when you create a project.
+                      Each project still requires its own access.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className="configTools">
+                      <input
+                        type="search"
+                        aria-label="Find a project"
+                        placeholder="Find a project"
+                        value={search}
+                        onChange={(e) => filter(e.target.value)}
+                      />
+                      <button
+                        className="light"
+                        onClick={() => archive(!archived)}
+                      >
+                        {archived ? 'Active projects' : 'Archived projects'}
+                      </button>
+                    </div>
+                    <div className="projectGrid legendRow">
+                      <span>Project</span>
+                      <span>Reports go to</span>
+                      <span>Access</span>
+                      <span>Next action</span>
+                    </div>
+                    {list
+                      .filter((q) =>
+                        q.name.toLowerCase().includes(search.toLowerCase()),
+                      )
+                      .map((q) => {
+                        const connected = q.sources.some((s) =>
+                          allowed.includes(s.key),
+                        )
+                        const [label, state] = routing(
+                          c,
+                          q.destination,
+                          q.sources.map((s) => s.key),
+                        ).split(' · ')
+                        const needs =
+                          state &&
+                          state !== 'Configured' &&
+                          q.destination !== 'jira'
+                        const part = archived
+                          ? 'History'
+                          : !connected
+                            ? 'Storage'
+                            : needs || area === 'Connections'
+                              ? 'Connections'
+                              : 'General'
+                        return (
+                          <div className="projectGrid" key={q.id}>
+                            <button
+                              className="projectLink"
+                              data-focus={q.id}
+                              aria-label={'Manage ' + q.name}
+                              onClick={() => change(q.id)}
+                            >
+                              {q.name}
+                            </button>
+                            <span>{label}</span>
+                            <span>
+                              <small
+                                className={
+                                  needs || !connected ? 'needsSetup' : ''
+                                }
+                              >
+                                {!connected
+                                  ? 'Storage not connected'
+                                  : state || 'Local only'}
+                              </small>
+                            </span>
+                            <button
+                              className="light"
+                              onClick={() => change(q.id, part)}
+                            >
+                              {archived
+                                ? 'Restore options'
+                                : !connected
+                                  ? 'Connect storage'
+                                  : needs
+                                    ? state.startsWith('Setup')
+                                      ? 'Set up connection'
+                                      : 'Finish setup'
+                                    : area === 'Connections'
+                                      ? 'Check access'
+                                      : 'Manage'}
+                            </button>
+                          </div>
+                        )
+                      })}
+                    {!list.some((q) =>
+                      q.name.toLowerCase().includes(search.toLowerCase()),
+                    ) && <p>No matching projects in this workspace.</p>}
+                  </>
+                )}
+              </>
+            )}
+            {area === 'Projects' && (
+              <div className="configTabs">
+                {Object.keys(panels)
+                  .filter((t) => t !== 'Application')
+                  .map((t) => (
+                    <button key={t} onClick={() => change('', t, 'Tools')}>
+                      {t}
+                    </button>
+                  ))}
+              </div>
+            )}
+            {area === 'Projects' && unused.length > 0 && (
               <p>
                 Unassigned storage · {unused.join(', ')}. Choose New project to
                 label it.
@@ -706,7 +954,11 @@ export function Directory({
         ) : (
           <form
             key={edit}
+            hidden={
+              !!p && !['General', 'Connections', 'Standards'].includes(tab)
+            }
             onChange={(e) => {
+              mark(true)
               const values = Object.fromEntries(
                 [...new FormData(e.currentTarget)].map(([k, v]) => [
                   k,
@@ -732,7 +984,12 @@ export function Directory({
               const name = field('name')
               const data =
                 w || edit === 'workspace'
-                  ? { action: 'workspace-save', id: w?.id, name }
+                  ? {
+                      action: 'workspace-save',
+                      id: w?.id,
+                      name,
+                      defaultDestination: field('defaultDestination'),
+                    }
                   : {
                       action: 'project-save',
                       id: p?.id,
@@ -758,6 +1015,7 @@ export function Directory({
                     }
               const wrong = problem(data)
               if (wrong) {
+                if (p) tabTo('General')
                 say(wrong[1])
                 e.currentTarget
                   .querySelector<HTMLElement>('[name=' + wrong[0] + ']')
@@ -765,196 +1023,251 @@ export function Directory({
               } else void save(data)
             }}
           >
-            <label>
-              {w || edit === 'workspace' ? 'Workspace name' : 'Project name'}
-              <input
-                name="name"
-                required
-                maxLength={80}
-                defaultValue={value('name', w?.name || p?.name)}
-              />
-            </label>
+            <div className="fieldsGroup" hidden={!!p && tab !== 'General'}>
+              <label>
+                {w || edit === 'workspace' ? 'Workspace name' : 'Project name'}
+                <input
+                  name="name"
+                  required
+                  maxLength={80}
+                  defaultValue={value('name', w?.name || p?.name)}
+                />
+              </label>
+            </div>
+            {(w || edit === 'workspace') && (
+              <label>
+                Default destination for new projects
+                <select
+                  name="defaultDestination"
+                  defaultValue={value(
+                    'defaultDestination',
+                    w?.defaultDestination || 'local',
+                  )}
+                >
+                  <option value="local">Local</option>
+                  <option value={tool.key}>{tool.base}</option>
+                  <option value="swarm">Swarm</option>
+                  <option value="jira">Jira</option>
+                </select>
+                <small>Existing projects and credentials stay unchanged.</small>
+              </label>
+            )}
             {!w && edit !== 'workspace' && (
               <>
-                <label>
-                  Workspace
-                  <select
-                    name="workspace"
-                    defaultValue={value('workspace', p?.workspace || '')}
-                  >
-                    <option value="">Individual projects</option>
-                    {c.workspaces.map((q) => (
-                      <option value={q.id} key={q.id}>
-                        {q.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {!p && (
+                <div className="fieldsGroup" hidden={!!p && tab !== 'General'}>
                   <label>
-                    Proof storage
-                    <select name="source" defaultValue={value('source', '')}>
-                      <option value="">
-                        New isolated storage · setup in CLI
-                      </option>
-                      {unused.map((k) => (
-                        <option key={k}>{k}</option>
+                    Workspace
+                    <select
+                      name="workspace"
+                      onChange={(e) => {
+                        if (!p) {
+                          const next =
+                            c.workspaces.find((g) => g.id === e.target.value)
+                              ?.defaultDestination || 'local'
+                          choose(next)
+                          const field =
+                            e.target.form?.elements.namedItem('destination')
+                          if (field instanceof HTMLSelectElement)
+                            field.value = next
+                        }
+                      }}
+                      defaultValue={value(
+                        'workspace',
+                        p ? p.workspace || '' : org,
+                      )}
+                    >
+                      <option value="">Individual projects</option>
+                      {c.workspaces.map((q) => (
+                        <option value={q.id} key={q.id}>
+                          {q.name}
+                        </option>
                       ))}
                     </select>
                   </label>
-                )}
-                <p>
-                  Separate multiple entries with commas. Use hostnames with
-                  optional path prefixes and repository names without
-                  credentials.
-                </p>
-                <div className="columns">
-                  {(
-                    [
-                      'domains',
-                      'repositories',
-                      'aliases',
-                      'environments',
-                    ] as const
-                  ).map((k) => (
-                    <label key={k}>
-                      {k[0].toUpperCase() + k.slice(1)}
-                      <input
-                        name={k}
-                        defaultValue={value(k, p?.[k].join(', '))}
-                      />
+                  {!p && (
+                    <label>
+                      Proof storage
+                      <select name="source" defaultValue={value('source', '')}>
+                        <option value="">
+                          New isolated storage · setup in CLI
+                        </option>
+                        {unused.map((k) => (
+                          <option key={k}>{k}</option>
+                        ))}
+                      </select>
                     </label>
-                  ))}
-                </div>
-                <label>
-                  Preferred reporting destination
-                  <select
-                    name="destination"
-                    onChange={(e) => choose(e.target.value)}
-                    defaultValue={value(
-                      'destination',
-                      p?.destination || 'local',
-                    )}
-                  >
-                    <option value="local">Local</option>
-                    <option value={tool.key}>{tool.base}</option>
-                    <option value="swarm">Swarm</option>
-                    <option value="jira">Jira</option>
-                  </select>
-                </label>
-                <div role="status">
-                  <strong>{routing(c, destination, keys)}</strong>
-                  {destination === 'local' && (
-                    <details>
-                      <summary>Integrations · GitHub Issues and HTTP</summary>
-                      <p>
-                        Markdown and JSON exports are available locally. To
-                        enable ticket submission, ask the workspace operator to
-                        configure a private destination profile using
-                        INTEGRATIONS.md. Keep credentials outside Studio.
-                      </p>
-                      {keys.map((key) => {
-                        const p = c.ticketProviders?.[key]
-                        return (
-                          <p key={key}>
-                            <strong>{key}</strong> ·{' '}
-                            {!p
-                              ? 'Local export only'
-                              : p.error
-                                ? 'Check private profile'
-                                : p.label +
-                                  ' · ' +
-                                  p.origin +
-                                  ' · ' +
-                                  p.count +
-                                  ' approved passes · ' +
-                                  (p.codeOnly
-                                    ? 'Browser and code'
-                                    : 'Browser only') +
-                                  ' · ' +
-                                  (p.credential
-                                    ? 'Token file present'
-                                    : 'Token file missing')}
-                          </p>
-                        )
-                      })}
-                    </details>
                   )}
-                  {destination === tool.key &&
-                    (!keys.length ||
-                      keys.some((k) => !c.connections?.includes(k))) && (
-                      <p>
-                        Ask your Proof Parlour worker to check {tool.base}{' '}
-                        access for {p?.name || 'this project'} and confirm the
-                        site and environment. Saving a preference leaves all
-                        reports local.
-                      </p>
-                    )}
-                  {destination === 'swarm' &&
-                    (missing.length || !keys.length ? (
-                      <>
-                        <p>
-                          Saving Swarm sets your preference. Your findings stay
-                          local until the repository is authorized.
-                        </p>
-                        {p && (
-                          <SwarmSetup
-                            name={p.name}
-                            keys={missing}
-                            repos={p.repositories}
-                          />
-                        )}
-                      </>
-                    ) : (
-                      <p>
-                        Review drafts in Review. Sending requires separate
-                        confirmation.
-                      </p>
+                  <p>
+                    Separate multiple entries with commas. Use hostnames with
+                    optional path prefixes and repository names without
+                    credentials.
+                  </p>
+                  <div className="columns">
+                    {(
+                      [
+                        'domains',
+                        'repositories',
+                        'aliases',
+                        'environments',
+                      ] as const
+                    ).map((k) => (
+                      <label key={k}>
+                        {k[0].toUpperCase() + k.slice(1)}
+                        <input
+                          name={k}
+                          defaultValue={value(k, p?.[k].join(', '))}
+                        />
+                      </label>
                     ))}
+                  </div>
                 </div>
-                <label>
-                  Authentication profile name only
-                  <input
-                    name="auth"
-                    maxLength={120}
-                    defaultValue={value('auth', p?.auth)}
-                  />
-                </label>
-                <label>
-                  Standing proof instructions
-                  <textarea
-                    name="instructions"
-                    maxLength={1000}
-                    defaultValue={value('instructions', p?.instructions)}
-                  />
-                </label>
-                <details>
-                  <summary>Project standards and handoff</summary>
-                  {Object.entries({
-                    editorial: 'House style and terminology',
-                    references: 'Approved editions and sources',
-                    design: 'Prototype and design constraints',
-                    coverage: 'Languages, devices and sampling',
-                    delivery: 'Instructions for fix owners',
-                  }).map(([key, label]) => (
-                    <label key={key}>
-                      {label}
-                      <textarea
-                        name={key}
-                        maxLength={1000}
-                        defaultValue={value(key, p?.standards?.[key])}
-                      />
-                    </label>
-                  ))}
-                </details>
-                <p>
-                  Visible to Studio users. Never enter secrets. These defaults
-                  grant no access and never send reports.
-                </p>
+                <div
+                  className="fieldsGroup"
+                  hidden={!!p && tab !== 'Connections'}
+                >
+                  <label>
+                    Preferred reporting destination
+                    <select
+                      name="destination"
+                      onChange={(e) => choose(e.target.value)}
+                      defaultValue={value(
+                        'destination',
+                        p?.destination || preset,
+                      )}
+                    >
+                      <option value="local">Local</option>
+                      <option value={tool.key}>{tool.base}</option>
+                      <option value="swarm">Swarm</option>
+                      <option value="jira">Jira</option>
+                    </select>
+                  </label>
+                  <div role="status">
+                    <strong>{routing(c, destination, keys)}</strong>
+                    {destination === 'local' && (
+                      <details>
+                        <summary>Integrations · GitHub Issues and HTTP</summary>
+                        <p>
+                          Markdown and JSON exports are available locally. To
+                          enable ticket submission, ask the workspace operator
+                          to configure a private destination profile using
+                          INTEGRATIONS.md. Keep credentials outside Studio.
+                        </p>
+                        {keys.map((key) => {
+                          const p = c.ticketProviders?.[key]
+                          return (
+                            <p key={key}>
+                              <strong>{key}</strong> ·{' '}
+                              {!p
+                                ? 'Local export only'
+                                : p.error
+                                  ? 'Check private profile'
+                                  : p.label +
+                                    ' · ' +
+                                    p.origin +
+                                    ' · ' +
+                                    p.count +
+                                    ' approved passes · ' +
+                                    (p.codeOnly
+                                      ? 'Browser and code'
+                                      : 'Browser only') +
+                                    ' · ' +
+                                    (p.credential
+                                      ? 'Token file present'
+                                      : 'Token file missing')}
+                            </p>
+                          )
+                        })}
+                      </details>
+                    )}
+                    {destination === tool.key &&
+                      (!keys.length ||
+                        keys.some((k) => !c.connections?.includes(k))) && (
+                        <p>
+                          Ask your Proof Parlour worker to check {tool.base}{' '}
+                          access for {p?.name || 'this project'} and confirm the
+                          site and environment. Saving a preference leaves all
+                          reports local.
+                        </p>
+                      )}
+                    {destination === 'swarm' &&
+                      (missing.length || !keys.length ? (
+                        <>
+                          <p>
+                            Saving Swarm sets your preference. Your findings
+                            stay local until the repository is authorized.
+                          </p>
+                          {p && (
+                            <SwarmSetup
+                              name={p.name}
+                              keys={missing}
+                              repos={p.repositories}
+                            />
+                          )}
+                        </>
+                      ) : (
+                        <p>
+                          Review drafts in Review. Sending requires separate
+                          confirmation.
+                        </p>
+                      ))}
+                  </div>
+                </div>
+                <div hidden={!!p && tab !== 'General'}>
+                  <label>
+                    Authentication profile name only
+                    <input
+                      name="auth"
+                      maxLength={120}
+                      defaultValue={value('auth', p?.auth)}
+                    />
+                  </label>
+                </div>
+                <div
+                  className="fieldsGroup"
+                  hidden={!!p && tab !== 'Standards'}
+                >
+                  <label>
+                    Standing proof instructions
+                    <textarea
+                      name="instructions"
+                      maxLength={1000}
+                      defaultValue={value('instructions', p?.instructions)}
+                    />
+                  </label>
+                  <details open={!!p}>
+                    <summary>Project standards and handoff</summary>
+                    {Object.entries({
+                      editorial: 'House style and terminology',
+                      references: 'Approved editions and sources',
+                      design: 'Prototype and design constraints',
+                      coverage: 'Languages, devices and sampling',
+                      delivery: 'Instructions for fix owners',
+                    }).map(([key, label]) => (
+                      <label key={key}>
+                        {label}
+                        <textarea
+                          name={key}
+                          maxLength={1000}
+                          defaultValue={value(key, p?.standards?.[key])}
+                        />
+                      </label>
+                    ))}
+                  </details>
+                  <p>
+                    Visible to Studio users. Never enter secrets. These defaults
+                    grant no access and never send reports.
+                  </p>
+                </div>
               </>
             )}
             <div className="line">
               <button>Save changes</button>
+              {dirty && p && (
+                <small>
+                  Includes edits to General, Standards and the preferred
+                  destination.
+                </small>
+              )}
               <button
                 type="button"
                 className="light"
@@ -965,18 +1278,175 @@ export function Directory({
             </div>
           </form>
         )}
-        {p && (
-          <Connections
-            key={'connections-' + p.id}
-            project={p.id}
-            sources={p.sources}
-            c={c}
-            allowed={allowed}
-            api={api}
-            update={update}
-          />
+        {checked && (
+          <section className="connectionPanel" aria-label="Reporting access">
+            <h3>
+              Access · {checked.name} · {channel}
+            </h3>
+            <p>
+              These are the local settings for each proof source. Access at the
+              destination is checked separately.
+            </p>
+            {checked.sources.map((q) => (
+              <div className="connectionLine" key={q.key}>
+                <b>{q.name || q.key}</b>
+                <span>
+                  {destinations(q.key).join(', ') || 'Setup required'}
+                </span>
+              </div>
+            ))}
+            {((!swarm && c.staffError) ||
+              (swarm && c.swarmTargets === null)) && (
+              <p role="alert">
+                Check the integration settings and file permissions with the
+                operator.
+              </p>
+            )}
+            {!checked.sources.length ? (
+              <p>Attach a proof source before requesting access.</p>
+            ) : unavailable.length ? (
+              <>
+                <p>
+                  Authorize these sources with your operator or CLI worker.
+                  Review the request before sharing it.
+                </p>
+                <blockquote>{setupText}</blockquote>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(setupText)
+                      markCopied(true)
+                    } catch {
+                      say('Select and copy the request above.')
+                    }
+                  }}
+                >
+                  {copied
+                    ? 'Copied · paste into your worker'
+                    : 'Copy authorization request'}
+                </button>
+              </>
+            ) : (
+              <p>
+                All sources are configured. Review the destination and selection
+                before sending.
+              </p>
+            )}
+            <button
+              className="light"
+              disabled={busy}
+              onClick={async () => {
+                lock(true)
+                try {
+                  update(
+                    await api<Catalog>('/reporting', { action: 'catalog' }),
+                  )
+                  markCopied(false)
+                  say('Local settings checked. Nothing sent.')
+                } catch {
+                  say('Could not check local settings. Try again.')
+                } finally {
+                  lock(false)
+                }
+              }}
+            >
+              Recheck access
+            </button>
+          </section>
+        )}
+        {p && tab === 'Connections' && destination !== p.destination && (
+          <p role="status">
+            Save the destination above to review its access. Your existing
+            connection is unchanged.
+          </p>
         )}
         {p && (
+          <div hidden={tab !== 'Connections' || destination !== p.destination}>
+            <Connections
+              key={'connections-' + p.id}
+              project={p.id}
+              sources={p.sources}
+              c={c}
+              allowed={allowed}
+              api={api}
+              update={update}
+            />
+          </div>
+        )}
+        {p && tab === 'Storage' && (
+          <div className="directoryGroup">
+            <h3>Proof storage</h3>
+            {!p.archived && unused.length > 0 && (
+              <>
+                <label>
+                  Link unassigned storage
+                  <select
+                    value={sourceToLink}
+                    onChange={(e) => pickSource(e.target.value)}
+                  >
+                    <option value="">Choose a source</option>
+                    {unused.map((key) => (
+                      <option key={key}>{key}</option>
+                    ))}
+                  </select>
+                </label>
+                {unused.includes(sourceToLink) && (
+                  <>
+                    <p>
+                      Linking requires your CLI worker. Review this request
+                      before sharing it.
+                    </p>
+                    <Copy
+                      text={
+                        'Verify that the unassigned source ' +
+                        sourceToLink +
+                        ' belongs to project ' +
+                        p.id +
+                        '. With my confirmation use project-link to attach it. Keep existing permissions and reports unchanged.'
+                      }
+                    />
+                  </>
+                )}
+              </>
+            )}
+            {!p.sources.some((s) => allowed.includes(s.key)) && (
+              <p>Storage not connected</p>
+            )}
+            {p.sources.map((s) => (
+              <div key={s.key}>
+                <strong>{s.name}</strong> · <code>{s.key}</code>
+                {allowed.includes(s.key) ? (
+                  <div className="configTools">
+                    <span>
+                      {home.project === s.key
+                        ? 'Active storage'
+                        : 'Monitored storage'}
+                    </span>
+                    <button type="button" onClick={() => go(s.key)}>
+                      Open proofs
+                    </button>
+                    <button
+                      type="button"
+                      className="light"
+                      onClick={() => tabTo('Connections')}
+                    >
+                      Set up connection
+                    </button>
+                  </div>
+                ) : (
+                  <StorageSetup
+                    storage={s.key}
+                    home={home.project}
+                    installed={installed}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {p && tab === 'History' && (
           <div className="directoryGroup">
             <h3>Proof history</h3>
             {p.sources.map((s) => (
@@ -985,9 +1455,12 @@ export function Directory({
                   {s.name} · <code>{s.key}</code>
                 </p>
                 {allowed.includes(s.key) ? (
-                  <button className="light" onClick={() => select(s.key)}>
-                    Manage proofs in {s.name}
-                  </button>
+                  <div className="configTools">
+                    <button onClick={() => go(s.key)}>Open proofs</button>
+                    <button className="light" onClick={() => select(s.key)}>
+                      Manage proofs in {s.name}
+                    </button>
+                  </div>
                 ) : (
                   <StorageSetup
                     storage={s.key}
@@ -1027,6 +1500,7 @@ export function Directory({
               receipts and permissions intact.
             </p>
             <button
+              disabled={dirty || !!kept}
               className="light"
               onClick={() =>
                 save({
@@ -1041,6 +1515,26 @@ export function Directory({
           </div>
         )}
       </fieldset>
+      {!edit && area === 'Application' && panels.Application}
+      {(p || area === 'Tools') && tab in panels && (
+        <div>
+          {p && !p.sources.some((s) => s.key === home.project) ? (
+            <p>
+              This Studio can change run settings only for{' '}
+              {display(c, home.project)}. Start Studio with this project’s
+              storage key in the CLI to change its settings.
+            </p>
+          ) : (
+            <>
+              <p>
+                Active storage · {display(c, home.project)} ·{' '}
+                <code>{home.project}</code>
+              </p>
+              {panels[tab]}
+            </>
+          )}
+        </div>
+      )}
     </section>
   )
 }

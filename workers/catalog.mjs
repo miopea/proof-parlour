@@ -44,7 +44,12 @@ const details = {
 export const catalogCommands = {
   catalog: {},
   'resolve-project': { hints: list.min(1), blind: z.boolean() },
-  'workspace-save': { version, id: id.optional(), name: label },
+  'workspace-save': {
+    version,
+    id: id.optional(),
+    name: label,
+    defaultDestination: details.destination.optional(),
+  },
   'project-save': {
     version,
     id: id.optional(),
@@ -143,7 +148,15 @@ export function catalog(db, x, cli) {
       const w = c.workspaces.find((w) => w.id === uid)
       requireOK(w)
       w.name = x.name
-    } else c.workspaces.push({ id: uid, name: x.name })
+      if (x.defaultDestination) w.defaultDestination = x.defaultDestination
+    } else
+      c.workspaces.push({
+        id: uid,
+        name: x.name,
+        ...(x.defaultDestination && {
+          defaultDestination: x.defaultDestination,
+        }),
+      })
   } else if (x.action === 'project-save') {
     const fields = z.object(details).parse(x)
     requireOK(!x.workspace || c.workspaces.some((w) => w.id === x.workspace))
