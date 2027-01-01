@@ -1518,12 +1518,27 @@ export function Directory({
       {!edit && area === 'Application' && panels.Application}
       {(p || area === 'Tools') && tab in panels && (
         <div>
-          {p && !p.sources.some((s) => s.key === home.project) ? (
-            <p>
-              This Studio can change run settings only for{' '}
-              {display(c, home.project)}. Start Studio with this project’s
-              storage key in the CLI to change its settings.
-            </p>
+          {(
+            p
+              ? !p.sources.some((s) => s.key === home.project)
+              : activeProject && activeProject !== home.project
+          ) ? (
+            <div className="panel">
+              <h3>Open this project’s Studio</h3>
+              <p>
+                This Studio manages run settings for {display(c, home.project)}.
+                To change {tab.toLowerCase()} for another project, run its
+                command in a terminal and open the address it prints.
+              </p>
+              {(p ? p.sources.map((s) => s.key) : [activeProject!])
+                .filter((k) => allowed.includes(k))
+                .map((k) => (
+                  <Copy
+                    key={k}
+                    text={'proofparlour --project ' + k + ' studio --port 4381'}
+                  />
+                ))}
+            </div>
           ) : (
             <>
               <p>

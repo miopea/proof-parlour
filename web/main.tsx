@@ -10422,12 +10422,7 @@ function Studio() {
     const nav = () => {
       const next = current()
       if (next === 'Settings') setSettingsHash(location.hash)
-      if (
-        !['Dashboard', 'Results', 'Runs', 'Verification', 'Settings'].includes(
-          next,
-        )
-      )
-        watchProject('')
+      if (['Passages', 'Tools'].includes(next)) watchProject('')
       navigate(next)
     }
     window.addEventListener('hashchange', nav)
@@ -10602,7 +10597,7 @@ function Studio() {
   const cmd = home.installed
     ? 'proofparlour --project ' + home.project
     : 'target/release/proofparlour' +
-      (home.named ? ' --project ' + home.project : '')
+      (home.named || monitor ? ' --project ' + (monitor || home.project) : '')
   showNames(catalog, monitor || home.project)
   return (
     <CurrentCatalog.Provider
@@ -10698,7 +10693,10 @@ function Studio() {
                         key={n}
                         href={route(n)}
                         aria-current={view === n ? 'page' : undefined}
-                        onClick={() => watchProject('')}
+                        onClick={() => {
+                          if (n === 'Passages' || n === 'Tools')
+                            watchProject('')
+                        }}
                       >
                         {pageTitle(n)}
                       </a>
@@ -10727,7 +10725,8 @@ function Studio() {
           <button onClick={() => location.reload()}>Reload Studio</button>
         </p>
       )}
-      {monitor && view !== 'Settings' ? (
+      {monitor &&
+      ['Dashboard', 'Results', 'Runs', 'Verification'].includes(view) ? (
         <Monitor key={monitor + catalog?.version} c={catalog} name={monitor} />
       ) : (
         <main>
@@ -11260,8 +11259,8 @@ function Studio() {
                 </p>
               ) : (
                 <p>
-                  {display(catalog, home.project)} ·{' '}
-                  {reportLabel(catalog, home.project)} ·{' '}
+                  {display(catalog, monitor || home.project)} ·{' '}
+                  {reportLabel(catalog, monitor || home.project)} ·{' '}
                   <a href="#settings/connections">Review connections</a>
                 </p>
               )}
@@ -11315,12 +11314,12 @@ function Studio() {
                           proofparlour: {
                             command: home.command,
                             args: [
-                              ...(home.named
-                                ? ['--project', home.project]
+                              ...(home.named || monitor
+                                ? ['--project', monitor || home.project]
                                 : []),
                               'mcp',
                             ],
-                            ...(!home.named
+                            ...(!home.named && !monitor
                               ? { env: { PROOF_DB: home.database } }
                               : {}),
                           },
