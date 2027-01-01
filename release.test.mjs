@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import {
   existsSync,
+  mkdirSync,
+  readdirSync,
+  symlinkSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -13,6 +16,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   compareVersions,
+  backup,
+  rotateLocal,
+  retainedBuilds,
   fetchVerified,
   readManifest,
   unpack,
@@ -192,4 +198,56 @@ test('a release is published only with exactly the signed files', (t) => {
   put(packageName(version, 'x64'), 'x65')
   sums()
   assert.match(check().stderr, /Not the signed package/)
+})
+
+test('rotate only confirmed builds and complete backups', async (t) => {
+  const { DatabaseSync } = await import('node:sqlite')
+  const base = mkdtempSync(join(tmpdir(), 'pp-retain-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const path = (...args) => join(base, ...args)
+  mkdirSync(path('projects', 'example'), { recursive: true })
+  const file = path('projects', 'example', 'proof.sqlite')
+  const db = new DatabaseSync(file)
+  db.exec('create table proofs(id integer);insert into proofs values(1)')
+  db.close()
+  const first = backup({ base }, '1.0.0')
+  writeFileSync(join(first, 'personal.txt'), 'manual')
+  const other = path('backups', 'manual')
+  mkdirSync(other)
+  for (let i = 1; i <= 5; i++) backup({ base }, '1.0.' + i)
+  assert.equal(readdirSync(path('backups')).length, 5)
+  assert.ok(existsSync(other) && existsSync(join(first, 'personal.txt')))
+  writeFileSync(file, 'broken database')
+  assert.throws(() => backup({ base }, '2.0.0'))
+  assert.equal(readdirSync(path('backups')).length, 5)
+  for (const n of [
+    'release-000000',
+    'release-000001',
+    'release-000002',
+    'release-000003',
+    'release-custom',
+  ]) {
+    mkdirSync(path(n))
+    if (n === 'release-custom') continue
+    writeFileSync(path(n, '.local-build'), n)
+    writeFileSync(path(n, 'runtime-files.json'), '[]')
+  }
+  symlinkSync('release-000000', path('current'))
+  rotateLocal(base, 'release-000001')
+  assert.ok(
+    existsSync(path('release-custom')) &&
+      existsSync(path('current')) &&
+      existsSync(path('release-000001')),
+  )
+  assert.equal(
+    readdirSync(base).filter((n) => n.startsWith('release-')).length,
+    4,
+  )
+  for (const n of ['release-v1', 'release-v2', 'release-v3', 'release-v4']) {
+    mkdirSync(path(n))
+    writeFileSync(path(n, 'release.json'), '{"version":"1.0.0"}')
+  }
+  const kept = retainedBuilds(base, ['release-v1', 'release-v2'])
+  assert.equal(kept.length, 3)
+  assert.ok(kept.includes('release-v1') && kept.includes('release-v2'))
 })
