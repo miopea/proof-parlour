@@ -50,7 +50,7 @@ type Group = {
   id: string
   title: string
   phase: string
-  members: { id: string }[]
+  members: { id: string; findings?: number }[]
 }
 type HomeData = {
   project: string
@@ -99,6 +99,17 @@ export function visible<
       (i) => i.state === 'running' || !hidden.has(i.id),
     ),
   }
+}
+export function proofTarget(
+  g: Group,
+  available: Map<string, { state: string }>,
+) {
+  const evidence = g.members.filter((m) => available.has(m.id))
+  const batch =
+    evidence.find((m) => available.get(m.id)?.state === 'running') ||
+    evidence.find((m) => m.findings) ||
+    evidence[0]
+  return batch?.id || 'scope:' + g.id
 }
 export function ProjectPicker({
   c,
@@ -168,7 +179,7 @@ export function ProjectPicker({
       </label>
       {p && sources(p.id).length > 1 && (
         <label>
-          Proof history{' '}
+          Source{' '}
           <select
             value={value}
             disabled={locked}
@@ -368,7 +379,7 @@ export function Directory({
   installed: boolean
   api: Call
   update: (c: Catalog) => void
-  go: (k: string) => void
+  go: (k: string, target?: string) => void
 }) {
   const active = owner(c, activeProject || home.project)
   const [kept, keep] = useState(() => keptForm(c))
@@ -454,7 +465,7 @@ export function Directory({
     }
   }, [tab, p?.id, activeProject, home.project])
   const [proofs, show] = useState<
-    { id: string; title: string; phase: string }[]
+    { id: string; title: string; phase: string; target: string }[]
   >([])
   useEffect(() => {
     let current = true
@@ -468,13 +479,19 @@ export function Directory({
         .then((r) => {
           if (!current) return
           const g = r.assignments || []
+          const available = new Map(r.investigations.map((i) => [i.id, i]))
           show([
-            ...g,
+            ...g.map((a) => ({ ...a, target: proofTarget(a, available) })),
             ...r.investigations
               .filter(
                 (i) => !g.some((a) => a.members.some((m) => m.id === i.id)),
               )
-              .map((i) => ({ id: i.id, title: i.goal, phase: i.state })),
+              .map((i) => ({
+                id: i.id,
+                title: i.goal,
+                phase: i.state,
+                target: i.id,
+              })),
           ])
         })
         .catch(() => say('Could not load proof history.'))
@@ -1533,6 +1550,11 @@ export function Directory({
                         {a.title}
                         {p.proofs.includes(a.id) ? ' · Archived' : ''}
                       </span>
+                      {!p.proofs.includes(a.id) && (
+                        <button onClick={() => go(s.key, a.target)}>
+                          Open proof
+                        </button>
+                      )}
                       <button
                         className="light"
                         disabled={['active', 'running'].includes(a.phase)}

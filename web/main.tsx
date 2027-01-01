@@ -1,8 +1,10 @@
+import { createPortal } from 'react-dom'
 import { ProofPanel } from './panels'
 import {
   Directory,
   SwarmSetup,
   ProjectPicker,
+  proofTarget,
   display,
   owner,
   showNames,
@@ -338,10 +340,18 @@ function Owl({ mood, logo = false }: { mood: string; logo?: boolean }) {
       aria-label="Studio home"
       title="Back to Dashboard"
       onClick={(e) => {
-        if (location.hash === '#dashboard' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+        if (
+          location.hash === '#dashboard' &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.shiftKey &&
+          !e.altKey
+        ) {
           e.preventDefault()
           window.scrollTo(0, 0)
-          document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true })
+          document
+            .querySelector<HTMLElement>('main h1')
+            ?.focus({ preventScroll: true })
         }
       }}
     >
@@ -786,8 +796,8 @@ function Correction({
       >
         <p>
           The new decision replaces this one here and in reports. The earlier
-          decision and note stay in the history. Use Retests and comments to record
-          a retest.
+          decision and note stay in the history. Use Retests and comments to
+          record a retest.
         </p>
         <label>
           New decision
@@ -1437,7 +1447,19 @@ function Result({
         </section>
       )}
       {tab !== 'Findings' && (
-        <ProofPanel key={tab} screen="results" home={home} run={id} reportTab={tab === 'Compare & export' ? 'options' : tab === 'Coverage & checks' ? 'checks' : 'review'} />
+        <ProofPanel
+          key={tab}
+          screen="results"
+          home={home}
+          run={id}
+          reportTab={
+            tab === 'Compare & export'
+              ? 'options'
+              : tab === 'Coverage & checks'
+                ? 'checks'
+                : 'review'
+          }
+        />
       )}
     </>
   )
@@ -9042,7 +9064,9 @@ function AssignmentResults({
               .reduce((n, m) => n + m.findings, 0)}{' '}
             findings across {family.length} passes
           </strong>{' '}
-          · Includes local decisions and receipts
+          · Viewing {group.title} (
+          {date((group.started || group.updated) * 1000)}) · Includes local
+          decisions and receipts
         </p>
       )}
       {conflict && (
@@ -9292,7 +9316,7 @@ function Investigations({
   const live = runs.filter((x) => x.state === 'running')
   const run = runs.find((x) => x.id === chosen) || live[0] || runs[0]
   const [ranking, sort] = useState('recorded')
-  if (!run) return null
+  if (!run || (results && selectedScope(groups, chosen))) return null
   const group = groups?.find((a) => a.members.some((b) => b.id === run.id))
   const latest = run.latest
   if (!embedded && !results && grouped?.length) {
@@ -9312,6 +9336,7 @@ function Investigations({
     <>
       {results && group && (
         <AssignmentResults
+          key={group.id}
           project={project}
           group={group}
           family={proofFamily(group, groups || [], runs)}
@@ -10187,10 +10212,109 @@ function TaskFollowUp({
     </>
   )
 }
-function Monitor({ name, c }: { name: string; c?: Catalog }) {
+
+function ProofPicker({
+  groups = [],
+  runs,
+  chosen,
+  pick,
+  locked,
+  review,
+}: {
+  groups?: Assignment[]
+  runs?: Investigation[]
+  chosen: string
+  pick: (value: string) => void
+  locked: boolean
+  review: boolean
+}) {
+  const members = new Set(groups.flatMap((g) => g.members.map((m) => m.id)))
+  const available = new Map(runs?.map((r) => [r.id, r]))
+  const options = groups.map((g) => {
+    return {
+      id: g.id,
+      title: g.title,
+      time: g.started || g.updated,
+      live: g.phase === 'active',
+      target: proofTarget(g, available),
+    }
+  })
+  for (const r of runs || [])
+    if (!members.has(r.id))
+      options.push({
+        id: r.id,
+        title: r.goal,
+        time: r.started,
+        live: r.state === 'running',
+        target: r.id,
+      })
+  options.sort((a, b) => Number(b.live) - Number(a.live) || b.time - a.time)
+  const current =
+    runs?.find((r) => r.id === chosen) ||
+    runs?.find((r) => r.state === 'running') ||
+    runs?.[0]
+  const active = review
+    ? groups.find((g) => g.members.some((m) => m.id === current?.id))?.id ||
+      current?.id
+    : ''
+  const value =
+    review &&
+    options.some((o) => o.target === chosen && chosen.startsWith('scope:'))
+      ? chosen.slice(6)
+      : active
+  return (
+    <label className="proofPicker">
+      Proof run
+      <select
+        disabled={locked || !runs || !options.length}
+        value={value || ''}
+        title={options.find((o) => o.id === value)?.title}
+        onChange={(e) => {
+          const option = options.find((o) => o.id === e.target.value)
+          if (!option) return
+          pick(option.target)
+          location.hash = 'results'
+        }}
+      >
+        {!value && (
+          <option disabled value="">
+            {!runs
+              ? 'Loading…'
+              : options.length
+                ? 'Choose a proof (' + options.length + ')'
+                : 'No proofs'}
+          </option>
+        )}
+        {options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.live ? 'Live · ' : ''}
+            {date(o.time * 1000)} · {o.title} · {short(o.id)}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+function selectedScope(groups: Assignment[] | undefined, chosen: string) {
+  return groups?.find((g) => 'scope:' + g.id === chosen)
+}
+function Monitor({
+  name,
+  c,
+  slot,
+  chosen,
+  pick,
+  locked,
+}: {
+  name: string
+  c?: Catalog
+  slot: HTMLDivElement | null
+  chosen: string
+  pick: (id: string) => void
+  locked: boolean
+}) {
   const [groups, group] = useState<Assignment[]>()
   const [data, set] = useState<Investigation[]>(),
-    [chosen, pick] = useState(''),
     [failed, fail] = useState(false)
   const [page, show] = useState(location.hash || '#dashboard')
   const report = page === '#results'
@@ -10235,6 +10359,18 @@ function Monitor({ name, c }: { name: string; c?: Catalog }) {
   }, [name])
   return (
     <main className="workspaceMonitor">
+      {slot &&
+        createPortal(
+          <ProofPicker
+            groups={groups}
+            runs={data}
+            chosen={chosen}
+            pick={pick}
+            locked={locked}
+            review={report}
+          />,
+          slot,
+        )}
       {failed && (
         <p role="alert">
           Connection interrupted. The last loaded details stay visible while
@@ -10303,9 +10439,18 @@ function Monitor({ name, c }: { name: string; c?: Catalog }) {
               pick={pick}
             />
           )}
-          {report && <ScopeOnly groups={groups} />}
+          {report && !selectedScope(groups, chosen) && (
+            <ScopeOnly groups={groups} />
+          )}
 
-          {!data ? (
+          {report && selectedScope(groups, chosen) ? (
+            <Assignments
+              readOnly
+              groups={[selectedScope(groups, chosen)!]}
+              runs={data || []}
+              pick={pick}
+            />
+          ) : !data ? (
             <p>Connecting...</p>
           ) : !data.length ? (
             groups?.some((a) => a.quality) ||
@@ -10371,6 +10516,7 @@ function Studio() {
   )
   const [clock, tick] = useState(Date.now())
   const [finding, selectFinding] = useState('')
+  const [proofSlot, setProofSlot] = useState<HTMLDivElement | null>(null)
   const [investigation, selectInvestigation] = useState('')
   const stopping = useRef(false)
   const [pinned, pin] = useState('')
@@ -10522,11 +10668,16 @@ function Studio() {
       clearInterval(timer)
     }
   }, [root])
-  function openSource(key: string) {
+  function openSource(key: string, target?: string) {
     if (!rawHome || pinned) return
     const next = key === rawHome.project ? '' : key
     sessionStorage.setItem('studio-monitor-' + rawHome.workspaceId, next)
+    selectInvestigation(target || '')
     watchProject(next)
+    if (target) {
+      location.hash = 'results'
+      return
+    }
     if (!['#results', '#verification', '#campaigns'].includes(location.hash))
       location.hash = 'dashboard'
   }
@@ -10642,6 +10793,23 @@ function Studio() {
                 select={openSource}
                 locked={!!pinned}
               />
+              {!rawHome?.sandbox &&
+                ['Dashboard', 'Results', 'Runs', 'Verification'].includes(
+                  view,
+                ) && (
+                  <div className="proofSlot" ref={setProofSlot}>
+                    {!monitor && (
+                      <ProofPicker
+                        groups={home.assignments}
+                        runs={home.investigations}
+                        chosen={investigation}
+                        pick={selectInvestigation}
+                        locked={!!pinned}
+                        review={view === 'Results'}
+                      />
+                    )}
+                  </div>
+                )}
               {!rawHome?.sandbox && (
                 <details
                   className="moreNav projectMenu"
@@ -10837,7 +11005,15 @@ function Studio() {
       )}
       {monitor &&
       ['Dashboard', 'Results', 'Runs', 'Verification'].includes(view) ? (
-        <Monitor key={monitor + catalog?.version} c={catalog} name={monitor} />
+        <Monitor
+          slot={proofSlot}
+          chosen={investigation}
+          pick={selectInvestigation}
+          locked={!!pinned}
+          key={monitor + catalog?.version}
+          c={catalog}
+          name={monitor}
+        />
       ) : (
         <main>
           {view !== 'Settings' && <Menu active={view} />}
@@ -11219,7 +11395,15 @@ function Studio() {
             ))}
           {(view === 'Results' || pinned) && (
             <div hidden={view !== 'Results'}>
-              <ScopeOnly groups={home.assignments} />
+              {selectedScope(home.assignments, investigation) ? (
+                <Assignments
+                  groups={[selectedScope(home.assignments, investigation)!]}
+                  runs={home.investigations}
+                  pick={selectInvestigation}
+                />
+              ) : (
+                <ScopeOnly groups={home.assignments} />
+              )}
               <Investigations
                 project={
                   !home.sandbox && view === 'Results' ? home.project : undefined

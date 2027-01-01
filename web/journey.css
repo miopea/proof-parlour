@@ -196,7 +196,7 @@ header > div {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: .55rem;
+  border-radius: 0.55rem;
 }
 .percyHome img {
   width: 100%;
@@ -645,5 +645,66 @@ header .utilities .backToStudio:hover {
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+}
+
+header > div > .projectStrip:has(.proofSlot) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) auto;
+  gap: 0.75rem;
+  min-width: 0;
+}
+header .projectStrip:has(.proofSlot) .catalogPicker {
+  display: contents;
+}
+header > div > .projectStrip:has(.proofSlot):has(label + label) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.86fr) minmax(0, 1.1fr) auto;
+}
+header .projectStrip :is(.proofSlot, .proofPicker, .catalogPicker label) {
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+}
+header .proofPicker {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.55rem;
+}
+header .projectStrip select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+@media (min-width: 62rem) {
+  header > div:has(.projectStrip) {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    padding-block: 0.65rem;
+  }
+  header > div > .projectStrip {
+    grid-column: 3;
+    grid-row: 1;
+    min-width: 0;
+  }
+  header > div:has(.projectStrip) > .utilities {
+    grid-column: 4;
+  }
+}
+@media (max-width: 78rem) {
+  header .projectStrip:has(.proofSlot) :is(.catalogPicker label, .proofPicker) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
+  }
+  header .projectStrip .projectMenu {
+    align-self: end;
+  }
+}
+@media (max-width: 42rem) {
+  header > div > .projectStrip:has(.proofSlot),
+  header > div > .projectStrip:has(.proofSlot):has(label + label) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.45rem;
+  }
+  header .projectStrip:has(.proofSlot) .catalogPicker label {
+    grid-column: 1/-1;
   }
 }

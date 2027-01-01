@@ -10,7 +10,7 @@ const js = await build({
       `
 const family=[{id:'proof',title:'Test',members:[{id:'pass',findings:122}]}]
 const mode=location.pathname
-createRoot(document.getElementById('root')).render(mode==='/desk'?<StaffDesk family={family}/>:mode==='/sw'?<SwarmReview project="sample" family={family}/>:<Studio/>)`,
+createRoot(document.getElementById('root')).render(mode==='/picker'?<ProofPicker groups={family} runs={[{id:'pass',started:123},{id:'older',goal:'Earlier proof',started:12}]} chosen='' pick={id=>window.opened=id}/>:mode==='/desk'?<StaffDesk family={family}/>:mode==='/sw'?<SwarmReview project="sample" family={family}/>:<Studio/>)`,
     resolveDir: process.cwd() + '/web',
     loader: 'tsx',
   },
@@ -215,6 +215,14 @@ const go = async (path) => {
   await p.addScriptTag({ content: js.outputFiles[0].text })
 }
 try {
+  await go('/picker')
+  const picker = p.locator('.proofPicker select')
+  assert.equal(await picker.locator('option').count(), 3)
+  await picker.selectOption('proof')
+  assert.equal(await p.evaluate(() => window.opened), 'pass')
+  assert.equal(new URL(p.url()).hash, '#results')
+  await picker.selectOption('older')
+  assert.equal(await p.evaluate(() => window.opened), 'older')
   await go('/')
   await click('Run sample')
   await click('Review findings')
