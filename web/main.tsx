@@ -407,6 +407,516 @@ function reportLabel(c: Catalog | undefined, project: string) {
     ? 'Local · Swarm available'
     : 'Local review'
 }
+type ProofEntry = {
+  source: string
+  id: string
+  title: string
+  time: number
+  live: boolean
+  target: string
+  group?: Assignment
+  batches: Investigation[]
+}
+function historyRows(items: ProofEntry[]) {
+  const index = new Map(items.map((o) => [o.source + '/' + o.id, o]))
+  const families = new Map<ProofEntry, ProofEntry[]>()
+  for (const item of items) {
+    let root = item
+    const seen = new Set<ProofEntry>([item])
+    while (root.group?.quality?.followUpOf) {
+      const parent = index.get(
+        root.source + '/' + root.group.quality.followUpOf,
+      )
+      if (
+        !parent ||
+        seen.has(parent) ||
+        parent.group?.quality?.scope.build !== root.group.quality.scope.build
+      )
+        break
+      seen.add(parent)
+      root = parent
+    }
+    const family = families.get(root) || [root]
+    if (item !== root) family.push(item)
+    families.set(root, family)
+  }
+  return [...families.values()]
+}
+
+function coverageFor(entries: ProofEntry[]) {
+  const quality = entries[0].group?.quality
+  const reviews = new Map<string, string>()
+  for (const entry of [...entries].sort((a, b) => a.time - b.time))
+    for (const r of entry.group?.quality?.reviews || [])
+      reviews.set(JSON.stringify([r.area, r.unit]), r.status)
+  const units = Object.entries(quality?.scope.areas || {}).flatMap(
+    ([area, v]) =>
+      Array.isArray(v) ? v.map((unit) => JSON.stringify([area, unit])) : [],
+  )
+  const checks = entries.flatMap((e) => e.group?.checks || [])
+  const done = checks.length
+    ? checks.filter((c) =>
+        ['Verified by Percy', 'Still broken', 'Blocked'].includes(c.status),
+      ).length
+    : units.filter((u) =>
+        ['reviewed', 'concern'].includes(reviews.get(u) || ''),
+      ).length
+  const total = checks.length || units.length
+  return {
+    done,
+    total,
+    remaining: entries.some((o) => o.live) ? 0 : total - done,
+  }
+}
+const countFindings = (o: ProofEntry) =>
+  o.group
+    ? o.group.members.reduce((n, m) => n + m.findings, 0)
+    : o.batches[0]?.findings.length || 0
+const proofKey = (o: ProofEntry) => o.source + '/' + o.id
+const proofState = (o: ProofEntry) =>
+  o.group?.phase || o.batches[0]?.state || 'unknown'
+type Work = { pending: number; refs: string[]; swarm: boolean }
+async function localWork(rows: ProofEntry[], c?: Catalog) {
+  const results = new Map<string, Work>()
+  const tickets = new Map<string, Promise<CheckRow[]>>()
+  for (const o of rows) {
+    const swarm =
+      !!o.group &&
+      !!c?.swarmProjects?.includes(o.source) &&
+      owner(c, o.source)?.destination === 'swarm'
+    const w: Work = { pending: 0, refs: [], swarm }
+    if (!countFindings(o)) {
+      results.set(proofKey(o), w)
+      continue
+    }
+    try {
+      if (swarm) {
+        const board = await api<Board>('/swarm', {
+          project: o.source,
+          request: { action: 'list', assignment: o.id, passes: [o.id] },
+        })
+        if (!board.items.length) continue
+        w.pending = board.items.filter((t) => !t.task && !t.dismissed).length
+        w.refs = board.items.flatMap((t) =>
+          t.task && t.status?.deployments?.some((d) => d.whole) ? [t.task] : [],
+        )
+      } else {
+        if (
+          o.group &&
+          o.group.members.some(
+            (m) => m.findings && !o.batches.some((b) => b.id === m.id),
+          )
+        )
+          continue
+        const linked = c?.connections?.includes(o.source)
+        const request = (action: string, id?: string) =>
+          api<{ items: DeskRow[] }>('/reporting', {
+            action,
+            id,
+            ...(linked ? { storage: o.source } : {}),
+          })
+        for (const b of o.batches) {
+          if (!b.findings.some((f) => !f.reference)) continue
+          if (!linked) {
+            w.pending += b.findings.filter((f) => !f.reference).length
+            continue
+          }
+          const { items } = await request('list', b.id)
+          w.pending += items.filter(
+            (r) =>
+              !r.reference &&
+              !r.duplicate &&
+              !r.combinedInto &&
+              r.decision !== 'dismissed',
+          ).length
+        }
+        if (
+          linked &&
+          o.batches.some((b) => b.findings.some((f) => f.reference))
+        ) {
+          if (!tickets.has(o.source))
+            tickets.set(
+              o.source,
+              api<{ items: CheckRow[] }>('/reporting', {
+                action: 'queue',
+                storage: o.source,
+              }).then((r) => r.items),
+            )
+          const checks = await tickets.get(o.source)!
+          w.refs = checks.flatMap((t) =>
+            t.phase === 'Ready to retest' &&
+            t.reference &&
+            o.batches.some((b) => b.id === t.id)
+              ? [t.reference]
+              : [],
+          )
+        }
+      }
+      results.set(proofKey(o), w)
+    } catch {
+      /* Leave the count unknown when a local adapter is unavailable. */
+    }
+  }
+  return results
+}
+function ProjectOverview({
+  items,
+  c,
+  choose,
+  project,
+}: {
+  items: ProofEntry[]
+  c?: Catalog
+  choose: (id: string) => void
+  project: string
+}) {
+  const { openProof, refreshCatalog, locked } = React.useContext(CurrentCatalog)
+  const families = historyRows(items)
+  const current = families[0],
+    latest = items[0]
+  const coverage = coverageFor(current)
+  const [panel, show] = useState<{ id: string; action: 'archive' | 'follow' }>()
+  const [message, say] = useState('')
+  const [busy, wait] = useState(false)
+  const [filter, select] = useState('All')
+  const [status, set] = useState<{ id: string; work: Map<string, Work> }>()
+  const identity = JSON.stringify([
+    c?.version,
+    items.map((o) => [
+      proofKey(o),
+      o.group?.updated,
+      countFindings(o),
+      proofState(o),
+    ]),
+  ])
+  useEffect(() => {
+    let stop = false,
+      timer: number
+    async function load() {
+      const work = await localWork(items, c)
+      if (!stop) {
+        set({ id: identity, work })
+        timer = window.setTimeout(load, 60000)
+      }
+    }
+    load()
+    return () => {
+      stop = true
+      clearTimeout(timer)
+    }
+  }, [identity])
+  const work = status?.id === identity ? status.work : undefined
+  const pending = items.reduce(
+    (n, o) => n + (work?.get(proofKey(o))?.pending || 0),
+    0,
+  )
+  const refs = new Set(
+    items.flatMap(
+      (o) => work?.get(proofKey(o))?.refs.map((r) => o.source + '/' + r) || [],
+    ),
+  )
+  const gaps = new Map(
+    families.map((f) => [proofKey(f[0]), coverageFor(f).remaining]),
+  )
+  const interrupted = (o: ProofEntry) =>
+    ['interrupted', 'expired', 'blocked'].includes(proofState(o))
+  const remaining = (o: ProofEntry) =>
+    gaps.get(proofKey(o)) || Number(interrupted(o))
+  const outstanding = items.reduce((n, o) => n + remaining(o), 0)
+  const partial = work && work.size !== items.length
+  function review(o: ProofEntry) {
+    if (openProof) openProof(o.source, o.target)
+    else {
+      choose(o.target)
+      location.hash = 'results'
+    }
+  }
+  async function archive(o: ProofEntry) {
+    const p = owner(c, o.source)
+    if (!p || !c || busy || locked || o.live || !refreshCatalog) return
+    wait(true)
+    say('')
+    try {
+      await api('/reporting', {
+        action: 'proof-archive',
+        version: c.version,
+        proof: o.id,
+        id: p.id,
+        archived: true,
+      })
+      const fresh = await api<Catalog>('/reporting', { action: 'catalog' })
+      if (!owner(fresh, o.source)?.proofs.includes(o.id)) throw Error()
+      say('Archived ' + o.title + '. Restore it in Manage → Proof history.')
+      show(undefined)
+      select('All')
+      refreshCatalog(fresh)
+    } catch {
+      say('Could not confirm the archive. Check Proof history before retrying.')
+    } finally {
+      wait(false)
+    }
+  }
+  const metrics = [
+    ['Awaiting review', work ? pending : '…'],
+    ['Outstanding checks', outstanding],
+    ['Ready to verify', work ? refs.size : '…'],
+  ] as const
+  const match = (o: ProofEntry) =>
+    filter === 'All' ||
+    (filter === metrics[0][0]
+      ? !!work?.get(proofKey(o))?.pending
+      : filter === metrics[1][0]
+        ? remaining(o) > 0
+        : !!work?.get(proofKey(o))?.refs.length)
+  const rows = families.flatMap((f) =>
+    f.filter(match).map((o) => ({ o, root: f[0], family: f })),
+  )
+  const live = latest.live
+  return (
+    <div className="ppDashboard proofOverview">
+      <section className="ppIntro">
+        <Owl mood={live ? 'focused' : 'curious'} />
+        <div>
+          <small>
+            {display(c, project)} · {reportLabel(c, latest.source)}
+          </small>
+          <h2>{live ? 'Proof in progress' : 'Current proof'}</h2>
+          <p>{current[0].title}</p>
+          <p>
+            {current.length > 1 && current.length + ' passes · '}
+            {coverage.total > 0 &&
+              coverage.done + ' / ' + coverage.total + ' checks reviewed · '}
+            {current.reduce((n, o) => n + countFindings(o), 0)} findings ·{' '}
+            {proofState(latest) === 'limited'
+              ? 'Finished with limitations'
+              : proofState(latest)}
+          </p>
+        </div>
+        {live ? (
+          <a href="#campaigns" className="button">
+            Follow progress
+          </a>
+        ) : (
+          <button
+            disabled={locked || busy}
+            className="button"
+            onClick={() =>
+              review(
+                items.find((o) => current.includes(o) && countFindings(o)) ||
+                  latest,
+              )
+            }
+          >
+            {current.some(countFindings) ? 'Review findings' : 'View proof'}
+          </button>
+        )}
+      </section>
+      <div className="workHeading">
+        <h2>Outstanding work</h2>
+        <small>Choose a count to filter history</small>
+      </div>
+      <div className="workTiles">
+        {metrics.map(([label, n]) => (
+          <button
+            key={label}
+            aria-pressed={filter === label}
+            onClick={() => select(filter === label ? 'All' : label)}
+          >
+            <strong>{n}</strong>
+            {label}
+          </button>
+        ))}
+      </div>
+      {partial && (
+        <p role="status">
+          Partial totals. Review status is unavailable for{' '}
+          {items.length - work.size}{' '}
+          {items.length - work.size === 1 ? 'proof' : 'proofs'} with{' '}
+          {items
+            .filter((o) => !work.has(proofKey(o)))
+            .reduce((n, o) => n + countFindings(o), 0)}{' '}
+          findings. See the marked rows below.
+        </p>
+      )}
+      <div className="workHeading">
+        <h2>Proof history ({items.length})</h2>
+        {filter !== 'All' && (
+          <button className="light" onClick={() => select('All')}>
+            Show all proofs
+          </button>
+        )}
+        {owner(c, project)?.proofs.length ? (
+          <a href="#settings/history">
+            Archived ({owner(c, project)?.proofs.length})
+          </a>
+        ) : null}
+      </div>
+      {message && <p role="status">{message}</p>}
+      {!rows.length ? (
+        <p>No proofs match this filter.</p>
+      ) : (
+        <div className="overviewTable">
+          <div className="proofLine proofLabels" aria-hidden="true">
+            <span>Proof run</span>
+            <span>Status</span>
+            <span>Findings</span>
+            <span>Actions</span>
+          </div>
+          {rows.map(({ o, root, family }) => {
+            const key = proofKey(o),
+              child = root !== o,
+              task = work?.get(key),
+              active = panel?.id === key ? panel.action : null
+            const state = proofState(o)
+            const prompt =
+              (remaining(root) && root.group?.quality
+                ? 'Resume outstanding checks with resume-plan for assignment ' +
+                  root.id +
+                  ' on build ' +
+                  root.group.quality.scope.build
+                : 'Plan a follow-up for ' +
+                  (o.group ? 'assignment ' : 'investigation ') +
+                  o.id) +
+              ' in Proof Parlour project ' +
+              o.source +
+              '. Review the original evidence and confirm the scope with me before starting. Preserve prior findings and receipts. Do not submit any reports.'
+            return (
+              <section
+                className={'proofRecord' + (child ? ' linkedPass' : '')}
+                key={key}
+                data-proof-id={o.id}
+              >
+                <div className="proofLine">
+                  <div>
+                    <strong>
+                      {child && <span>↳ </span>}
+                      {o.title}
+                    </strong>
+                    <small>
+                      {child
+                        ? 'Follow-up'
+                        : o.group?.checks?.length
+                          ? 'Verification'
+                          : o.group
+                            ? 'Proof'
+                            : 'Standalone check'}{' '}
+                      · {date(o.time * 1000)} · {short(o.id)}
+                    </small>
+                  </div>
+                  <div>
+                    <span className="runState">
+                      {state === 'limited' ? 'Limited' : state}
+                    </span>
+                    {remaining(o) > 0 && (
+                      <small>{remaining(o)} outstanding</small>
+                    )}
+                    {!!task?.refs.length && (
+                      <small>{new Set(task.refs).size} to verify</small>
+                    )}
+                  </div>
+                  <div>
+                    <b>{countFindings(o)}</b>
+                    <span className="compactLabel"> findings</span>
+                    {work && !task && <small>Status unavailable</small>}
+                    {!!task?.pending && <small>{task.pending} pending</small>}
+                  </div>
+                  <div className="rowTools">
+                    <button disabled={busy || locked} onClick={() => review(o)}>
+                      Review
+                    </button>
+                    <button
+                      className="light"
+                      disabled={busy || locked}
+                      aria-expanded={active === 'follow'}
+                      onClick={() =>
+                        show(
+                          active === 'follow'
+                            ? undefined
+                            : { id: key, action: 'follow' },
+                        )
+                      }
+                    >
+                      Follow up
+                    </button>
+                    {owner(c, o.source) && (
+                      <button
+                        className="light"
+                        disabled={busy || locked || o.live}
+                        title={
+                          o.live ? 'Finish the run before archiving' : undefined
+                        }
+                        aria-expanded={active === 'archive'}
+                        onClick={() =>
+                          show(
+                            active === 'archive'
+                              ? undefined
+                              : { id: key, action: 'archive' },
+                          )
+                        }
+                      >
+                        Archive
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {active === 'archive' && (
+                  <div className="rowPanel">
+                    <p>
+                      Archive this run? Its evidence and receipts stay saved.
+                      {family.length > 1
+                        ? ' Other passes remain visible.'
+                        : ''}{' '}
+                      Restore it in Manage → Proof history.
+                    </p>
+                    <button disabled={busy} onClick={() => archive(o)}>
+                      {busy ? 'Archiving…' : 'Confirm archive'}
+                    </button>{' '}
+                    <button
+                      className="light"
+                      disabled={busy}
+                      onClick={() => show(undefined)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+                {active === 'follow' && (
+                  <div className="rowPanel">
+                    {o.live ? (
+                      <a href="#campaigns">Follow the active proof</a>
+                    ) : (
+                      <>
+                        {!!task?.refs.length && (
+                          <VerifyFixes
+                            storage={o.source}
+                            development={task.swarm}
+                            destination={task.swarm ? tasks.name : tool.name}
+                            passes={o.group ? [o.id] : []}
+                            refs={task.refs}
+                          />
+                        )}
+                        <strong>
+                          {remaining(root)
+                            ? 'Resume outstanding checks'
+                            : 'Plan a follow-up'}
+                        </strong>
+                        <p>
+                          Copy this request to your worker. Nothing starts or
+                          gets sent here.
+                        </p>
+                        <Copy text={prompt} />
+                      </>
+                    )}
+                  </div>
+                )}
+              </section>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
 function Dashboard({
   groups = [],
   runs,
@@ -415,7 +925,11 @@ function Dashboard({
   c,
   sample,
   recent,
+  comparisons = [],
+  openRun,
 }: {
+  comparisons?: Run[]
+  openRun?: (id: string) => void
   // The latest comparison or sample. These are not part of an agent's proof.
   recent?: { run: Run; open: () => void }
   // Only the sandbox passes this: no agent can work there, so the sample is the way in.
@@ -427,120 +941,72 @@ function Dashboard({
   c?: Catalog
 }) {
   const run = recent?.run
-  const proofs = groups.filter((a) => !a.checks?.length)
-  const byRoot = new Map<string, Assignment[]>()
-  for (const a of proofs) {
-    const parent = proofs.find(
-      (p) =>
-        p.id === a.quality?.followUpOf &&
-        p.quality?.scope.build === a.quality?.scope.build,
+  const other = useOtherProofs()
+  const items = [...proofOptions(project, groups, runs), ...other.items].sort(
+    proofOrder,
+  )
+  const history = (list: Run[]) =>
+    list.length > 0 &&
+    openRun && (
+      <section className="panel">
+        <h2>Comparisons and samples ({list.length})</h2>
+        {list.map((r) => (
+          <div className="workHeading" key={r.run_id}>
+            <span>
+              {human(r)} · {tally(r)} · {short(r.run_id)}
+            </span>
+            <button onClick={() => openRun(r.run_id)}>Review</button>
+          </div>
+        ))}
+      </section>
     )
-    const id = parent?.id || a.id
-    byRoot.set(id, [...(byRoot.get(id) || []), a])
-  }
-  const families = [...byRoot]
-    .map(([id, parts]) => {
-      const root = parts.find((a) => a.id === id)!
-      const ordered = [
-        root,
-        ...parts
-          .filter((a) => a !== root)
-          .sort((a, b) => a.updated - b.updated),
-      ]
-      const latest =
-        ordered.find((a) => a.phase === 'active') || ordered.at(-1)!
-      const checked = new Map<string, string>()
-      for (const a of ordered)
-        for (const r of a.quality?.reviews || [])
-          checked.set(JSON.stringify([r.area, r.unit]), r.status)
-      const units = Object.entries(root.quality?.scope.areas || {}).flatMap(
-        ([area, v]) =>
-          Array.isArray(v) ? v.map((unit) => JSON.stringify([area, unit])) : [],
-      )
-      const complete = units.filter((k) =>
-        ['reviewed', 'concern'].includes(checked.get(k) || ''),
-      ).length
-      const members = ordered.flatMap((a) => a.members)
-      const count = members.reduce((n, m) => n + m.findings, 0)
-      const batch = members
-        .slice()
-        .reverse()
-        .find((m) => m.findings && runs.some((r) => r.id === m.id))
-      return {
-        root,
-        latest,
-        parts,
-        count,
-        complete,
-        total: units.length,
-        batch,
-      }
-    })
-    .sort(
-      (a, b) =>
-        Number(b.latest.phase === 'active') -
-          Number(a.latest.phase === 'active') ||
-        b.latest.updated - a.latest.updated,
+  if (items.length)
+    return (
+      <>
+        <ProjectOverview
+          key={owner(c, project)?.id || project}
+          items={items}
+          c={c}
+          choose={choose}
+          project={project}
+        />
+        {history(comparisons)}
+      </>
     )
-  const n = families.filter((f) => f.latest.phase === 'active').length
-  const routeName = reportLabel(c, project)
+  if (other.loading) return <p role="status">Loading proof history…</p>
   return (
     <div className="ppDashboard">
       <section className="ppIntro">
-        <Owl mood={n ? 'focused' : 'curious'} />
+        <Owl mood="curious" />
         <div>
           <small>
-            {display(c, project)} · {routeName}
+            {display(c, project)} · {reportLabel(c, project)}
           </small>
           <h2>
-            {n
-              ? n + ' proof' + (n === 1 ? '' : 's') + ' in progress'
-              : families.length
-                ? 'Your latest proof'
-                : run && !sample?.busy
-                  ? 'Your latest run'
-                  : sample
-                    ? 'Try a sample proof'
-                    : 'Start a proof with Percy'}
+            {run && !sample?.busy
+              ? 'Your latest run'
+              : sample
+                ? 'Try a sample proof'
+                : 'Start a proof with Percy'}
           </h2>
-
           <p>
-            {n
-              ? families[0].latest.note
-              : families.length
-                ? families[0].root.title
-                : run && !sample?.busy
-                  ? human(run) + ' · ' + tally(run)
-                  : !sample
-                    ? 'Open your CLI worker in Proof Parlour and describe the site and the journey you want checked.'
-                    : 'Check a made-up site, then practice reviewing its findings.'}
+            {run && !sample?.busy
+              ? human(run) + ' · ' + tally(run)
+              : sample
+                ? 'Check a made-up site, then practice reviewing its findings.'
+                : 'Open your CLI worker in Proof Parlour and describe the site and the journey you want checked.'}
           </p>
-          {families.length > 0 && (
-            <p>
-              {families[0].total > 0 && (
-                <>
-                  {families[0].complete} / {families[0].total} checks reviewed
-                  ·{' '}
-                </>
-              )}
-              {families[0].count} findings ·{' '}
-              {date(families[0].latest.updated * 1000)}
-              {families[0].latest.phase === 'limited' &&
-                ' · Finished with limitations'}
-            </p>
-          )}
-          {!families.length && !sample && !run && (
-            <a href="#campaigns">Try a sample first</a>
-          )}
-          {!families.length && recent && run && !sample?.busy && (
-            <a href="#campaigns">View run history</a>
+          {!sample && (
+            <a href="#campaigns">
+              {run ? 'View run history' : 'Try a sample first'}
+            </a>
           )}
         </div>
-        {!families.length && recent && run && !sample?.busy ? (
+        {recent && run && !sample?.busy ? (
           <button className="button" onClick={recent.open}>
             {run.waiting ? 'Review findings' : 'View findings'}
           </button>
-        ) : !families.length && sample ? (
+        ) : sample ? (
           sample.busy ? (
             <a className="button" href="#campaigns">
               Follow progress
@@ -551,101 +1017,21 @@ function Dashboard({
             </button>
           )
         ) : (
-          <a
-            className="button"
-            href={
-              n
-                ? '#campaigns'
-                : families.length
-                  ? families[0].batch
-                    ? '#results'
-                    : '#campaigns'
-                  : '#agents'
-            }
-            onClick={() => {
-              const id = families[0]?.batch?.id
-              if (!n && id) choose(id)
-            }}
-          >
-            {n
-              ? 'Follow progress'
-              : families.length
-                ? families[0].batch
-                  ? 'Review findings'
-                  : 'View proofs'
-                : 'Agent setup'}
+          <a className="button" href="#agents">
+            Agent setup
           </a>
         )}
       </section>
-      {families.length > 1 && <h2>Earlier proofs</h2>}
-      {families
-        .slice(1)
-        .map(({ root, latest, parts, count, complete, total, batch }) => (
-          <section key={root.id} className="panel ppHistory">
-            <div>
-              <small>
-                {date(latest.updated * 1000)} ·{' '}
-                {latest.phase === 'limited'
-                  ? 'Finished with limitations'
-                  : latest.phase}
-              </small>
-              <h3>{root.title}</h3>
-              {parts.length > 1 && (
-                <small>
-                  Original proof and {parts.length - 1} follow-up
-                  {parts.length === 2 ? '' : 's'}
-                </small>
-              )}
-            </div>
-            <div>
-              <b>{total ? complete + ' / ' + total : '—'}</b>
-              <small>Checks reviewed</small>
-            </div>
-            <div>
-              <b>{count}</b>
-              <small>Findings</small>
-            </div>
-            <div>
-              {batch && (
-                <a href="#results" onClick={() => choose(batch.id)}>
-                  Review findings
-                </a>
-              )}
-              <a href="#campaigns">View proofs</a>
-            </div>
-          </section>
-        ))}
-      {!families.length && !run && (
+      {history(comparisons.slice(1))}
+      {!run && (
         <p className="startGuide">
           {sample
             ? 'Use the sample to practice reviewing findings. Nothing will be sent.'
             : 'Agree on scope and limits in the worker before starting.'}
         </p>
       )}
-      {families.length > 0 && recent && run && (
-        <>
-          <h2>Latest comparison or sample</h2>
-          <section className="panel ppHistory">
-            <div>
-              <small>{date(run.started)}</small>
-              <h3>{human(run)}</h3>
-            </div>
-            <div>
-              <b>{run.total}</b>
-              <small>Findings</small>
-            </div>
-            <div>
-              <b>{run.waiting}</b>
-              <small>Waiting for review</small>
-            </div>
-            <div>
-              <a href="#results" onClick={recent.open}>
-                {run.waiting ? 'Review findings' : 'View findings'}
-              </a>
-              <a href="#campaigns">View all runs</a>
-            </div>
-          </section>
-        </>
+      {!!owner(c, project)?.proofs.length && (
+        <a href="#settings/history">View archived proofs</a>
       )}
     </div>
   )
@@ -4598,6 +4984,10 @@ const CurrentCatalog = React.createContext<{
   c?: Catalog
   source: string
   projects: string[]
+  refreshCatalog?: (catalog: Catalog) => void
+  locked?: boolean
+  homeKey?: string
+  openProof?: (key: string, target: string, stay?: boolean) => void
 }>({ source: '', projects: [] })
 type ProofSnapshot = Pick<Home, 'project' | 'assignments' | 'investigations'>
 function proofTitles(group: Assignment, runs: Investigation[]) {
@@ -10213,6 +10603,99 @@ function TaskFollowUp({
   )
 }
 
+const proofOrder = (a: ProofEntry, b: ProofEntry) =>
+  Number(b.live) - Number(a.live) || b.time - a.time
+function proofOptions(
+  source: string,
+  groups: Assignment[],
+  runs: Investigation[],
+) {
+  const members = new Set(groups.flatMap((g) => g.members.map((m) => m.id)))
+  const available = new Map(runs?.map((r) => [r.id, r]))
+  const options: ProofEntry[] = groups.map((g) => {
+    return {
+      source,
+      group: g,
+      batches: g.members.flatMap((m) => available.get(m.id) || []),
+      id: g.id,
+      title: g.title,
+      time: g.started || g.updated,
+      live: g.phase === 'active',
+      target: proofTarget(g, available),
+    }
+  })
+  for (const r of runs || [])
+    if (!members.has(r.id))
+      options.push({
+        source,
+        batches: [r],
+        id: r.id,
+        title: r.goal,
+        time: r.started,
+        live: r.state === 'running',
+        target: r.id,
+      })
+
+  return options
+}
+function useOtherProofs() {
+  const { source, c, projects, homeKey } = React.useContext(CurrentCatalog)
+  const project = owner(c, source)
+  const keys =
+    project?.sources
+      .map((s) => s.key)
+      .filter((k) => k !== source && projects.includes(k)) || []
+  const identity = JSON.stringify([source, keys, project?.proofs, homeKey])
+  const [state, set] = useState<{
+    identity: string
+    items: ReturnType<typeof proofOptions>
+    failed: boolean
+  }>()
+  useEffect(() => {
+    if (!keys.length) return
+    let stopped = false,
+      timer: number
+    async function refresh() {
+      const results = await Promise.allSettled(
+        keys.map(async (key) => {
+          const data = await api<ProofSnapshot>(
+            key === homeKey ? '/runs' : '/monitor/' + encodeURIComponent(key),
+          )
+          if (data.project !== key) throw Error()
+          const filtered = visible(
+            data.assignments,
+            data.investigations,
+            project?.proofs || [],
+          )
+          return proofOptions(
+            key,
+            filtered.assignments || [],
+            filtered.investigations,
+          )
+        }),
+      )
+      if (stopped) return
+      set({
+        identity,
+        items: results.flatMap((r) =>
+          r.status === 'fulfilled' ? r.value : [],
+        ),
+        failed: results.some((r) => r.status === 'rejected'),
+      })
+      timer = window.setTimeout(refresh, 30000)
+    }
+    refresh()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [identity])
+  return {
+    items: state?.identity === identity ? state.items : [],
+    loading: !!keys.length && state?.identity !== identity,
+    failed: state?.identity === identity && state.failed,
+  }
+}
 function ProofPicker({
   groups = [],
   runs,
@@ -10228,27 +10711,16 @@ function ProofPicker({
   locked: boolean
   review: boolean
 }) {
-  const members = new Set(groups.flatMap((g) => g.members.map((m) => m.id)))
-  const available = new Map(runs?.map((r) => [r.id, r]))
-  const options = groups.map((g) => {
-    return {
-      id: g.id,
-      title: g.title,
-      time: g.started || g.updated,
-      live: g.phase === 'active',
-      target: proofTarget(g, available),
+  const { source, openProof } = React.useContext(CurrentCatalog)
+  const other = useOtherProofs()
+  const options = [...proofOptions(source, groups, runs || []), ...other.items]
+  options.sort(proofOrder)
+  const newest = options[0]
+  useEffect(() => {
+    if (!locked && runs && !other.loading && !chosen && newest && openProof) {
+      openProof(newest.source, newest.target, true)
     }
-  })
-  for (const r of runs || [])
-    if (!members.has(r.id))
-      options.push({
-        id: r.id,
-        title: r.goal,
-        time: r.started,
-        live: r.state === 'running',
-        target: r.id,
-      })
-  options.sort((a, b) => Number(b.live) - Number(a.live) || b.time - a.time)
+  }, [locked, !!runs, other.loading, chosen, newest?.source, newest?.target])
   const current =
     runs?.find((r) => r.id === chosen) ||
     runs?.find((r) => r.state === 'running') ||
@@ -10272,17 +10744,20 @@ function ProofPicker({
         onChange={(e) => {
           const option = options.find((o) => o.id === e.target.value)
           if (!option) return
+          if (openProof) return openProof(option.source, option.target)
           pick(option.target)
           location.hash = 'results'
         }}
       >
         {!value && (
           <option disabled value="">
-            {!runs
+            {!runs || other.loading
               ? 'Loading…'
               : options.length
                 ? 'Choose a proof (' + options.length + ')'
-                : 'No proofs'}
+                : other.failed
+                  ? 'History unavailable'
+                  : 'No proofs'}
           </option>
         )}
         {options.map((o) => (
@@ -10292,6 +10767,11 @@ function ProofPicker({
           </option>
         ))}
       </select>
+      {other.failed && (
+        <small role="alert">
+          Part of this history could not load. Retrying…
+        </small>
+      )}
     </label>
   )
 }
@@ -10387,13 +10867,17 @@ function Monitor({
       {page === '#dashboard' ? (
         <>
           <h1>Dashboard</h1>
-          <Dashboard
-            groups={groups}
-            runs={data || []}
-            choose={pick}
-            project={name}
-            c={c}
-          />
+          {data === undefined ? (
+            <p role="status">Loading proof history…</p>
+          ) : (
+            <Dashboard
+              groups={groups}
+              runs={data || []}
+              choose={pick}
+              project={name}
+              c={c}
+            />
+          )}
         </>
       ) : page === '#verification' ? (
         <>
@@ -10668,12 +11152,14 @@ function Studio() {
       clearInterval(timer)
     }
   }, [root])
-  function openSource(key: string, target?: string) {
+  function openSource(key: string, target?: string, stay = false) {
     if (!rawHome || pinned) return
     const next = key === rawHome.project ? '' : key
     sessionStorage.setItem('studio-monitor-' + rawHome.workspaceId, next)
+    selectFinding('')
     selectInvestigation(target || '')
     watchProject(next)
+    if (stay) return
     if (target) {
       location.hash = 'results'
       return
@@ -10776,6 +11262,13 @@ function Studio() {
       value={{
         c: catalog,
         source: monitor || home.project,
+        homeKey: home.project,
+        locked: !!pinned,
+        refreshCatalog: (next) => {
+          updateCatalog(next)
+          selectInvestigation('')
+        },
+        openProof: openSource,
         projects: [home.project, ...(home.monitors ?? [])],
       }}
     >
@@ -11070,6 +11563,8 @@ function Studio() {
               project={home.project}
               c={catalog}
               choose={selectInvestigation}
+              comparisons={home.history}
+              openRun={(id) => go(id)}
               recent={latest && { run: latest, open: () => go(latest.run_id) }}
               sample={
                 home.sandbox

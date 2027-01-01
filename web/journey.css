@@ -657,9 +657,7 @@ header > div > .projectStrip:has(.proofSlot) {
 header .projectStrip:has(.proofSlot) .catalogPicker {
   display: contents;
 }
-header > div > .projectStrip:has(.proofSlot):has(label + label) {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.86fr) minmax(0, 1.1fr) auto;
-}
+
 header .projectStrip :is(.proofSlot, .proofPicker, .catalogPicker label) {
   min-width: 0;
   max-width: none;
@@ -699,12 +697,211 @@ header .projectStrip select {
   }
 }
 @media (max-width: 42rem) {
-  header > div > .projectStrip:has(.proofSlot),
-  header > div > .projectStrip:has(.proofSlot):has(label + label) {
+  header > div > .projectStrip:has(.proofSlot) {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 0.45rem;
   }
   header .projectStrip:has(.proofSlot) .catalogPicker label {
     grid-column: 1/-1;
+  }
+}
+
+.proofOverview {
+  container-type: inline-size;
+}
+.proofOverview .ppIntro {
+  padding: 1rem 1.35rem;
+}
+.proofOverview .ppIntro > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.proofOverview .ppIntro .owl {
+  width: 4rem;
+  height: 5rem;
+}
+.proofOverview .ppIntro h2 {
+  font-size: 1.48rem;
+  margin: 0.16rem 0;
+}
+.proofOverview .ppIntro p + p {
+  font-size: 0.9rem;
+  color: #efdaee;
+  margin-top: 0.18rem;
+}
+.workHeading,
+.workTiles,
+.rowTools {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.workHeading {
+  justify-content: space-between;
+  margin: 1.35rem 0 0.65rem;
+}
+.workHeading h2 {
+  margin: 0;
+  font-size: 1.35rem;
+}
+.workHeading small,
+.proofLine small,
+.compactLabel {
+  font: inherit;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.workTiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+}
+.workTiles button {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+  padding: 0.78rem 1rem;
+  line-height: 1.2;
+  text-align: left;
+}
+.workTiles strong {
+  font-size: 1.45rem;
+  font-variant-numeric: tabular-nums;
+}
+.workTiles button:is(:hover, [aria-pressed='true']) {
+  background: var(--tint);
+  color: var(--ink);
+  border-color: currentColor;
+}
+.overviewTable {
+  border: 1px solid var(--edge);
+  background: var(--paper);
+  border-radius: 0.8rem;
+}
+.proofLine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7.4rem 5rem 17.9rem;
+  gap: 0.7rem;
+  align-items: center;
+  padding: 0.85rem 1rem;
+  font-size: 0.96rem;
+}
+.proofLine > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.proofLabels {
+  background: var(--tint);
+  border-radius: 0.8rem 0.8rem 0 0;
+  font-size: 0.84rem;
+  font-weight: 650;
+  padding-block: 0.55rem;
+}
+.proofLabels span:last-child {
+  text-align: right;
+}
+.proofRecord {
+  border-top: 1px solid var(--edge);
+  margin: 0;
+  padding: 0;
+}
+.proofLine small {
+  display: block;
+  margin-top: 0.14rem;
+}
+.proofLine .runState {
+  text-transform: capitalize;
+}
+.proofLine .compactLabel {
+  display: none;
+}
+.linkedPass .proofLine > div:first-child {
+  margin-left: 0.6rem;
+  padding-left: 0.7rem;
+  border-left: 2px solid var(--edge);
+}
+.rowTools {
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+.rowTools button,
+.workHeading button {
+  font-size: 0.86rem;
+  padding: 0.5rem 0.65rem;
+  min-height: 2.35rem;
+  margin: 0;
+}
+.rowPanel {
+  padding: 1rem;
+  background: var(--base);
+  overflow-wrap: anywhere;
+}
+.rowPanel p {
+  margin: 0.35rem 0 0.65rem;
+}
+.rowPanel .snippet {
+  min-width: 0;
+}
+@container (max-width:62rem) {
+  .proofLabels {
+    display: none;
+  }
+  .proofLine:not(.proofLabels) {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.4rem;
+  }
+  .proofRecord:first-of-type {
+    border-top: 0;
+  }
+  .proofLine > div:first-child,
+  .rowTools {
+    grid-column: 1/-1;
+  }
+  .rowTools {
+    justify-content: flex-start;
+  }
+  .proofLine .compactLabel {
+    display: inline;
+  }
+  .workTiles button {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 0.65rem;
+    gap: 0.25rem;
+    font-size: 0.9rem;
+  }
+}
+@container (max-width:36rem) {
+  .proofOverview .ppIntro {
+    flex-wrap: wrap;
+    padding: 1rem;
+  }
+  .proofOverview .ppIntro .owl {
+    display: none;
+  }
+  .proofOverview .ppIntro .button {
+    width: 100%;
+  }
+  .workTiles {
+    gap: 0.3rem;
+  }
+  .workTiles button {
+    font-size: 0.8rem;
+    padding: 0.45rem;
+    overflow-wrap: anywhere;
+  }
+  .rowTools button {
+    padding: 0.5rem 0.4rem;
+    font-size: 0.82rem;
+    flex: 1;
+    white-space: nowrap;
+  }
+  .proofLine:not(.proofLabels) {
+    padding: 0.8rem;
   }
 }

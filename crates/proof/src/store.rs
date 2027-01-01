@@ -267,7 +267,7 @@ impl Store {
         }
         let mut list = rows(
             &self.0,
-            "SELECT id,title,mode,phase,note,updated FROM proof_assignments ORDER BY phase='active' DESC, updated DESC,rowid DESC LIMIT 20",
+            "SELECT id,title,mode,phase,note,updated FROM proof_assignments ORDER BY phase='active' DESC, updated DESC,rowid DESC",
             [],
         )?;
         let feed = self
@@ -371,7 +371,7 @@ impl Store {
     pub fn investigations(&self) -> Result<Vec<Value>> {
         let mut list = rows(
             &self.0,
-            "SELECT id,started,expires,requests,json_extract(scope,'$.environment') environment,coalesce(json_extract(scope,'$.persona'),'visitor') persona,json_extract(scope,'$.goal') goal,json_extract(scope,'$.site.build') build,json_extract(scope,'$.site.origin') origin,json_extract(scope,'$.destination') destination,CASE WHEN state='running' AND expires<=unixepoch() THEN 'expired' WHEN state='running' AND heartbeat<unixepoch()-45 THEN 'interrupted' ELSE state END state FROM investigations ORDER BY rowid DESC LIMIT 20",
+            "SELECT id,started,expires,requests,json_extract(scope,'$.environment') environment,coalesce(json_extract(scope,'$.persona'),'visitor') persona,json_extract(scope,'$.goal') goal,json_extract(scope,'$.site.build') build,json_extract(scope,'$.site.origin') origin,json_extract(scope,'$.destination') destination,CASE WHEN state='running' AND expires<=unixepoch() THEN 'expired' WHEN state='running' AND heartbeat<unixepoch()-45 THEN 'interrupted' ELSE state END state FROM investigations ORDER BY started DESC,rowid DESC",
             [],
         )?;
         for entry in &mut list {

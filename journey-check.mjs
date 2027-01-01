@@ -8,9 +8,17 @@ const js = await build({
     contents:
       src +
       `
-const family=[{id:'proof',title:'Test',members:[{id:'pass',findings:122}]}]
+const family=[{id:'proof',title:'Test',updated:123,members:[{id:'pass',findings:122}]}]
+function DashboardExample(){
+ const [c,setC]=useState({version:1,projects:[{id:'demo',name:'Demo',sources:[{key:'sample'}],proofs:[]}],workspaces:[],connections:[]})
+ const scope={build:'demo',areas:{web:['index']}}
+ const groups=[{...family[0],phase:'limited',quality:{scope,reviews:[]}},{id:'later',title:'Next',updated:222,members:[],phase:'finished',quality:{scope,reviews:[],followUpOf:'proof'}}]
+ const runs=[{id:'pass',started:123,findings:[]},{id:'older',goal:'Standalone',started:12,state:'closed',findings:[]},{id:'live',goal:'Active',started:400,state:'running',findings:[]}]
+ const data=visible(groups,runs,c.projects[0].proofs)
+ return <CurrentCatalog.Provider value={{source:'sample',projects:['sample'],c,refreshCatalog:setC,openProof:(key,id)=>window.opened=id}}><Dashboard c={c} project="sample" groups={data.assignments} runs={data.investigations}/></CurrentCatalog.Provider>
+}
 const mode=location.pathname
-createRoot(document.getElementById('root')).render(mode==='/picker'?<ProofPicker groups={family} runs={[{id:'pass',started:123},{id:'older',goal:'Earlier proof',started:12}]} chosen='' pick={id=>window.opened=id}/>:mode==='/desk'?<StaffDesk family={family}/>:mode==='/sw'?<SwarmReview project="sample" family={family}/>:<Studio/>)`,
+createRoot(document.getElementById('root')).render(mode==='/overview'?<DashboardExample/>:mode==='/picker'?<CurrentCatalog.Provider value={{source:'sample',projects:['sample','second'],c:{projects:[{sources:[{key:'sample'},{key:'second'}],proofs:['hidden']}]},openProof:(key,id)=>{window.opened=id;window.storage=key;location.hash='results'}}}><ProofPicker groups={family} runs={[{id:'pass',started:123},{id:'older',goal:'Earlier proof',started:12}]} chosen='' pick={id=>window.opened=id}/></CurrentCatalog.Provider>:mode==='/desk'?<StaffDesk family={family}/>:mode==='/sw'?<SwarmReview project="sample" family={family}/>:<Studio/>)`,
     resolveDir: process.cwd() + '/web',
     loader: 'tsx',
   },
@@ -102,6 +110,7 @@ const sends = [],
   unexpected = []
 let invalidPreview = true
 let interrupted = true
+let archived=[]
 await p.route('**/*', (r) => {
   const url = new URL(r.request().url()),
     ok = (json) => r.fulfill({ json })
@@ -113,6 +122,11 @@ await p.route('**/*', (r) => {
   if (url.pathname === '/events' || url.pathname.startsWith('/assets/'))
     return r.abort()
   const body = r.request().postDataJSON() || {}
+  if(p.url()===origin+'/overview' && url.pathname==='/reporting'){
+    if(body.action==='proof-archive') archived.push(body.proof)
+    return ok({version:2,projects:[{id:'demo',name:'Demo',sources:[{key:'sample'}],proofs:archived}],workspaces:[],connections:[]})
+  }
+  if(url.pathname==='/monitor/second')return ok({project:'second',investigations:[{id:'hidden',goal:'Archived',started:600},{id:'fresh',goal:'Fresh',started:500}]})
   if (url.pathname === '/runs') {
     if (r.request().method() === 'POST')
       home.history = [
@@ -215,9 +229,31 @@ const go = async (path) => {
   await p.addScriptTag({ content: js.outputFiles[0].text })
 }
 try {
+  await go('/overview')
+  const rows=p.locator('.proofRecord')
+  await rows.first().waitFor()
+  assert.deepEqual(await rows.evaluateAll(arr=>arr.map(e=>e.dataset.proofId)),['live','proof','later','older'])
+  assert.ok(await rows.first().getByText('Archive').isDisabled())
+  await rows.nth(1).getByText('Review',{exact:true}).click()
+  assert.equal(await p.evaluate(()=>window.opened),'pass')
+  await rows.last().getByText('Follow up',{exact:true}).click()
+  assert.match(await p.locator('.rowPanel code').innerText(),/investigation older/)
+  await rows.last().getByText('Archive').click()
+  await p.getByText('Cancel',{exact:true}).click()
+  assert.deepEqual(archived,[])
+  await rows.last().getByText('Archive').click()
+  await p.getByText('Confirm archive').click()
+  await p.locator('[data-proof-id="older"]').waitFor({state:'detached'})
+  assert.deepEqual(archived,['older'])
+  await p.locator('.workTiles button').nth(1).click()
+  assert.equal(await rows.count(),1)
   await go('/picker')
   const picker = p.locator('.proofPicker select')
-  assert.equal(await picker.locator('option').count(), 3)
+  await picker.locator('option[value=fresh]').waitFor({state:'attached'})
+  assert.equal(await picker.locator('option').count(), 4)
+  assert.equal(await picker.locator('option').nth(1).getAttribute('value'),'fresh')
+  await picker.selectOption('fresh')
+  assert.equal(await p.evaluate(()=>window.storage),'second')
   await picker.selectOption('proof')
   assert.equal(await p.evaluate(() => window.opened), 'pass')
   assert.equal(new URL(p.url()).hash, '#results')

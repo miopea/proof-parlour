@@ -12,12 +12,12 @@ Plan a proof with your coding agent, watch it in Studio and compare the evidence
 
 ## Install
 
-> **0.4.0-rc.7 is a test version.** Please try it and [tell us how the installation went](https://github.com/miopea/proof-parlour/issues/new?template=installation.yml). If it is not on the [releases page](https://github.com/miopea/proof-parlour/releases) yet, the command below has nothing to download. [Build from source](CONTRIBUTING.md#build-from-source) instead.
+> **0.4.0-rc.8 is a test version.** Please try it and [tell us how the installation went](https://github.com/miopea/proof-parlour/issues/new?template=installation.yml). If it is not on the [releases page](https://github.com/miopea/proof-parlour/releases) yet, the command below has nothing to download. [Build from source](CONTRIBUTING.md#build-from-source) instead.
 
 On Ubuntu 24.04, or Ubuntu 24.04 under WSL 2, run this in a terminal:
 
 ```sh
-curl -fLO https://github.com/miopea/proof-parlour/releases/download/v0.4.0-rc.7/install.sh && sh install.sh
+curl -fLO https://github.com/miopea/proof-parlour/releases/download/v0.4.0-rc.8/install.sh && sh install.sh
 ```
 
 Then start Studio:

@@ -73,15 +73,7 @@ export function owner(c: Catalog | undefined, key: string) {
 export function display(c: Catalog | undefined, key: string) {
   const p = owner(c, key),
     w = c?.workspaces.find((w) => w.id === p?.workspace)
-  return p
-    ? [
-        w?.name,
-        p.name,
-        p.sources.length > 1 ? p.sources.find((s) => s.key === key)?.name : '',
-      ]
-        .filter(Boolean)
-        .join(' / ')
-    : key
+  return p ? [w?.name, p.name].filter(Boolean).join(' / ') : key
 }
 export function visible<
   A extends Group,
@@ -177,23 +169,6 @@ export function ProjectPicker({
           )}
         </select>
       </label>
-      {p && sources(p.id).length > 1 && (
-        <label>
-          Source{' '}
-          <select
-            value={value}
-            disabled={locked}
-            onChange={(e) => select(e.target.value)}
-          >
-            {sources(p.id).map((s) => (
-              <option key={s.key} value={s.key}>
-                {s.name}
-                {home.liveMonitors?.includes(s.key) ? ' · live' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
     </div>
   )
 }

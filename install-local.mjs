@@ -1,4 +1,6 @@
 // Per-user Linux / WSL installation. No elevated privileges or background service.
+import {rotateLocal} from './manage.mjs'
+import {writeFileSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {dirname,join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -45,6 +47,10 @@ try{
  renameSync(next,current)
  activated=true
  renameSync(launcher,bin)
+ try {
+   writeFileSync(join(stage,'.local-build'),stage.slice(base.length+1),{flag:'wx',mode:0o600})
+   rotateLocal(base,prior)
+ } catch { console.warn('Installed successfully. Could not rotate old local builds.') }
  console.log('Installed',version,'at',bin)
  console.log('Start with',bin,'studio')
  if(prior)console.log('Previous release retained at',join(base,prior))

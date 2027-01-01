@@ -331,7 +331,7 @@ function lock(at) {
 function running(at) {
   // The command that started this one is not Studio.
   const mine = new Set()
-  for (let pid = process.pid; pid > 1;) {
+  for (let pid = process.pid; pid > 1; ) {
     mine.add(pid)
     const stat = readFileSync('/proc/' + pid + '/stat', 'utf8')
     pid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1])
@@ -365,22 +365,163 @@ function projects(at) {
     ? readdirSync(dir).filter((p) => existsSync(join(dir, p, 'proof.sqlite')))
     : []
 }
-function backup(at, version) {
+// Only rotate completed backups made by this installer. A manual copy or
+// a folder with extra files must never become a cleanup candidate.
+function databaseHashes(dir) {
+  const files = {}
+  for (const name of readdirSync(dir).sort()) {
+    if (name === '.verified.json') continue
+    const folder = join(dir, name)
+    if (
+      !lstatSync(folder).isDirectory() ||
+      !existsSync(join(folder, 'proof.sqlite'))
+    )
+      return null
+    for (const f of readdirSync(folder).sort()) {
+      const path = join(folder, f)
+      if (!/^proof\.sqlite(-wal|-shm)?$/.test(f) || !lstatSync(path).isFile())
+        return null
+      const hash = createHash('sha256'),
+        buffer = Buffer.alloc(65536)
+      const fd = openSync(path, 'r')
+      try {
+        let n
+        while ((n = readSync(fd, buffer, 0, buffer.length, null)))
+          hash.update(buffer.subarray(0, n))
+      } finally {
+        closeSync(fd)
+      }
+      files[name + '/' + f] = hash.digest('hex')
+    }
+  }
+  return Object.keys(files).length ? files : null
+}
+export function backup(at, version) {
   const names = projects(at)
   if (!names.length) return
-  const dir = join(at.base, 'backups', version + '-' + Date.now())
-  for (const p of names) {
-    mkdirSync(join(dir, p), { recursive: true, mode: 0o700 })
-    for (const f of readdirSync(join(at.base, 'projects', p)))
-      if (/^proof\.sqlite(-wal|-shm)?$/.test(f))
-        cpSync(join(at.base, 'projects', p, f), join(dir, p, f))
+  const parent = join(at.base, 'backups')
+  mkdirSync(parent, { recursive: true, mode: 0o700 })
+  if (!lstatSync(parent).isDirectory() || !semver.test(version))
+    throw Error('Invalid backup location')
+  const dir = mkdtempSync(join(parent, version + '-' + Date.now() + '-'))
+  try {
+    for (const p of names) {
+      const source = join(at.base, 'projects', p)
+      mkdirSync(join(dir, p), { mode: 0o700 })
+      for (const f of readdirSync(source)) {
+        if (!/^proof\.sqlite(-wal|-shm)?$/.test(f)) continue
+        const file = join(source, f)
+        if (realpathSync(file) !== file || !lstatSync(file).isFile())
+          throw Error('Check the project database path')
+        cpSync(file, join(dir, p, f))
+      }
+    }
+    const hashes = databaseHashes(dir)
+    if (!hashes) throw Error('Could not verify database backup')
+    for (const p of names) {
+      const file = join(dir, p, 'proof.sqlite')
+      const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+      const db = new DatabaseSync(file, { readOnly: true })
+      try {
+        if (db.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok')
+          throw Error('Database integrity check failed')
+      } finally {
+        db.close()
+      }
+    }
+    const verified = databaseHashes(dir)
+    if (!verified) throw Error('Invalid database snapshot')
+    writeFileSync(join(dir, '.verified.json'), JSON.stringify(verified), {
+      flag: 'wx',
+      mode: 0o600,
+    })
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true })
+    throw error
   }
-  const all = readdirSync(join(at.base, 'backups')).sort(
-    (a, b) => a.split('-').at(-1) - b.split('-').at(-1),
+  const valid = []
+  for (const name of readdirSync(parent)) {
+    const path = join(parent, name),
+      marker = join(path, '.verified.json')
+    if (
+      !/^\d+\.\d+\.\d+[-.\w]*-\d{13}-[A-Za-z0-9]{6}$/.test(name) ||
+      !lstatSync(path).isDirectory() ||
+      !existsSync(marker) ||
+      !lstatSync(marker).isFile()
+    )
+      continue
+    const actual = databaseHashes(path)
+    if (actual && JSON.stringify(actual) === readFileSync(marker, 'utf8'))
+      valid.push(path)
+  }
+  valid.sort(
+    (a, b) =>
+      lstatSync(join(b, '.verified.json')).mtimeMs -
+      lstatSync(join(a, '.verified.json')).mtimeMs,
   )
-  for (const old of all.slice(0, -3))
-    rmSync(join(at.base, 'backups', old), { recursive: true, force: true })
+  if (valid.includes(dir))
+    for (const old of valid.filter((x) => x !== dir).slice(2))
+      rmSync(old, { recursive: true })
   return dir
+}
+
+// Local installs mark only successful builds. Signed releases have a separate
+// manifest and may share a parent with source builds.
+export function retainedBuilds(base, keep, local = false) {
+  const installed = readdirSync(base)
+    .filter((n) => {
+      const d = join(base, n)
+      if (!/^release-[A-Za-z0-9_.-]+$/.test(n) || !lstatSync(d).isDirectory())
+        return false
+      if (local)
+        return (
+          existsSync(join(d, '.local-build')) &&
+          readFileSync(join(d, '.local-build'), 'utf8') === n &&
+          existsSync(join(d, 'runtime-files.json'))
+        )
+      return !!release(d)
+    })
+    .sort(
+      (a, b) =>
+        lstatSync(join(base, b)).ctimeMs - lstatSync(join(base, a)).ctimeMs,
+    )
+  const protectedNames = new Set(keep.filter(Boolean))
+  for (const n of installed) {
+    if ([...protectedNames].filter((x) => installed.includes(x)).length >= 3)
+      break
+    protectedNames.add(n)
+  }
+  return [...protectedNames]
+}
+export function rotateLocal(base, prior) {
+  const active = readLink(join(base, 'current'))
+  const keep = retainedBuilds(base, [active, prior], true)
+  for (const n of readdirSync(base)) {
+    const dir = join(base, n)
+    if (
+      keep.includes(n) ||
+      !/^release-[A-Za-z0-9]{6}$/.test(n) ||
+      !lstatSync(dir).isDirectory()
+    )
+      continue
+    const marker = join(dir, '.local-build')
+    if (
+      !existsSync(marker) ||
+      !lstatSync(marker).isFile() ||
+      readFileSync(marker, 'utf8') !== n ||
+      !existsSync(join(dir, 'runtime-files.json'))
+    )
+      continue
+    if (
+      ['projects', 'private', 'proof.sqlite', 'release.json'].some((f) =>
+        existsSync(join(dir, f)),
+      )
+    )
+      continue
+    if (readLink(join(base, 'current')) !== active || running({ base }).length)
+      return
+    rmSync(dir, { recursive: true })
+  }
 }
 function point(link, target) {
   mkdirSync(dirname(link), { recursive: true })
@@ -453,11 +594,17 @@ function removePath(at) {
   }
 }
 function prune(at, keep) {
+  if (keep.length) keep = retainedBuilds(at.base, keep)
   for (const n of readdirSync(at.base)) {
     const dir = join(at.base, n)
     if (/^\.(staging|browser)-/.test(n) && !keep.includes(n))
       rmSync(dir, { recursive: true, force: true })
-    if (/^release-/.test(n) && !keep.includes(n) && release(dir))
+    if (
+      /^release-/.test(n) &&
+      !keep.includes(n) &&
+      lstatSync(dir).isDirectory() &&
+      release(dir)
+    )
       rmSync(dir, { recursive: true, force: true })
   }
   const browsers = join(at.base, 'browsers')
@@ -504,7 +651,6 @@ async function install(flags) {
   const dir = join(at.base, name)
   let active = false
   try {
-    prune(at, [prior, state(at).previous, staging])
     if (prior) assertStopped(at)
     renameSync(root, dir)
     rmSync(join(at.base, staging), { recursive: true, force: true })
@@ -589,7 +735,11 @@ export async function checkStableRelease() {
     readFileSync(join(root, 'release-key.txt'), 'utf8'),
   )
   if (version.includes('-')) throw Error('Expected a stable release')
-  return { current, latest: version, available: compareVersions(version, current) > 0 }
+  return {
+    current,
+    latest: version,
+    available: compareVersions(version, current) > 0,
+  }
 }
 async function update(flags) {
   const at = installed(),

@@ -254,6 +254,17 @@ try {
     0,
   )
   await selector.selectOption('')
+  // Project history must include every proof, even beyond the old 20-row window.
+  const { DatabaseSync } = await import('node:sqlite')
+  const historyDb = new DatabaseSync(join(workspace, '..', 'second', 'proof.sqlite'))
+  for (let n = 1; n <= 21; n++) {
+    historyDb.prepare("INSERT INTO proof_assignments VALUES (?, 'Older proof', 'review', 'finished', '', ?)").run('old-' + n, n)
+    historyDb.prepare("INSERT INTO investigations(id,scope,demo,state,started,expires,heartbeat) SELECT ?,scope,demo,'closed',?,?,? FROM investigations WHERE id=?").run('batch-' + n,n,n,n,trial.id)
+  }
+  historyDb.close()
+  const complete = await (await fetch(address + '/monitor/second')).json()
+  assert.equal(complete.assignments.length, 21)
+  assert.equal(complete.investigations.length, 22)
   await page.goto(address + '/#agents')
   await page
     .getByText('proofparlour --project default mcp', { exact: true })
