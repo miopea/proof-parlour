@@ -1031,7 +1031,7 @@ try {
   await press(desk.getByText('Cancel', { exact: true }), change)
   await change.click()
   await desk.getByText('Confirm destination · no submission').click()
-  await desk.getByText('Prepare 2 previews locally').waitFor()
+  await desk.getByText('Select page (2)').waitFor()
   await desk.getByRole('button', { name: 'Pending (3)' }).click()
   await desk.getByText('Select page (2)').waitFor()
   await desk.getByText('Local engineering (1)', { exact: true }).click()
@@ -1074,7 +1074,6 @@ try {
         (await previewProgress.isVisible()) &&
         (await previewProgress.getAttribute('value')) === '1' &&
         (await desk
-          .locator('.deskTask')
           .getByText('Preparing local preview 2 of 2')
           .isVisible())
     }
@@ -1115,7 +1114,8 @@ try {
   await confirmation
     .getByText('Issue Reporting · https://example.org/sample', { exact: true })
     .waitFor()
-  await confirmation.getByText('Check selected titles').waitFor()
+  await confirmation.getByText(/2 selected from .* findings/).waitFor()
+  await desk.locator('.previewSheet').getByText(/Revised translation title/).first().waitFor()
   // A held or repeated Enter must not send.
   await p.keyboard.press('Enter')
   await confirmation.waitFor()
@@ -1148,13 +1148,13 @@ try {
   } finally {
     resume()
   }
-  await desk.getByText(/1 unsent/).waitFor()
+  await desk.getByText(/1 filed in Issue Reporting .* 1 unsent/).waitFor()
   await desk.getByText('View receipts (1)').click()
   await desk.locator('.batchReceipt details p').waitFor()
   await desk.getByText('View receipts (1)').click()
   assert.equal(attempts, 1)
   await desk.getByRole('button', { name: 'Ready (1)' }).click()
-  await desk.getByText('Review 1 for Issue Reporting').click()
+  await desk.getByText('Review remaining 1 unsent reports').click()
   await desk.getByText('I verified the paths', { exact: false }).click()
   await press(
     desk.getByText('Confirm sending 1 to Issue Reporting'),
@@ -1180,7 +1180,7 @@ try {
     desk.getByRole('button', { name: 'Reviewed — distinct issue' }),
     desk.locator('[data-focus=task]'),
   )
-  await desk.getByText(/Reviewed as distinct from #123/).waitFor()
+  await desk.locator('.previewSheet').getByText(/Reviewed as distinct from #123/).waitFor()
   assert.equal(readFileSync(log, 'utf8'), beforeDecision)
   await desk.getByText('I verified the paths', { exact: false }).click()
   await desk.getByText('Confirm sending 1 to Issue Reporting').click()
@@ -1190,7 +1190,7 @@ try {
     'lookup\ncreate\n',
   )
   await desk.getByRole('button', { name: /Revised translation title/ }).click()
-  await desk.getByText('Filed #123', { exact: true }).waitFor()
+  await desk.getByText('Filed #123', { exact: true }).first().waitFor()
   assert.equal(checkDesk().reference, '123')
   const codeRow = cmd({ action: 'list', id: deskBatch }).items.find(
     (i) => i.viewport === 'terminal',
