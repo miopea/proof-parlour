@@ -13,6 +13,8 @@ import { Copy } from './copy'
 import React, { useState, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import './app.css'
+import './journey.css'
+import { useUpdates } from './updates'
 import { useNextFocus } from './focus'
 import { parseDocument } from 'yaml'
 type Run = {
@@ -166,6 +168,7 @@ type Home = {
   database: string
   project: string
   named: boolean
+  managedUpdates?: boolean
   installed: boolean
   pending: null | { id: string; started: number; kind: string }
   history: Run[]
@@ -480,12 +483,7 @@ function Dashboard({
                     ? 'Try a sample proof'
                     : 'Start a proof with Percy'}
           </h2>
-          {!families.length && (
-            <p>
-              Proof Parlour checks a website for mistakes and collects what it
-              finds here, so you can decide what needs fixing.
-            </p>
-          )}
+
           <p>
             {n
               ? families[0].latest.note
@@ -495,8 +493,28 @@ function Dashboard({
                   ? human(run) + ' · ' + tally(run)
                   : !sample
                     ? 'Open your CLI worker in Proof Parlour and describe the site and the journey you want checked.'
-                    : 'Run the sample to check a small made-up site with deliberate mistakes, then practice reviewing them.'}
+                    : 'Check a made-up site, then practice reviewing its findings.'}
           </p>
+          {families.length > 0 && (
+            <p>
+              {families[0].total > 0 && (
+                <>
+                  {families[0].complete} / {families[0].total} checks reviewed
+                  ·{' '}
+                </>
+              )}
+              {families[0].count} findings ·{' '}
+              {date(families[0].latest.updated * 1000)}
+              {families[0].latest.phase === 'limited' &&
+                ' · Finished with limitations'}
+            </p>
+          )}
+          {!families.length && !sample && !run && (
+            <a href="#campaigns">Try a sample first</a>
+          )}
+          {!families.length && recent && run && !sample?.busy && (
+            <a href="#campaigns">View run history</a>
+          )}
         </div>
         {!families.length && recent && run && !sample?.busy ? (
           <button className="button" onClick={recent.open}>
@@ -515,23 +533,34 @@ function Dashboard({
         ) : (
           <a
             className="button"
-            href={n ? '#campaigns' : families.length ? '#results' : '#agents'}
+            href={
+              n
+                ? '#campaigns'
+                : families.length
+                  ? families[0].batch
+                    ? '#results'
+                    : '#campaigns'
+                  : '#agents'
+            }
             onClick={() => {
               const id = families[0]?.batch?.id
-              if (id) choose(id)
+              if (!n && id) choose(id)
             }}
           >
             {n
               ? 'Follow progress'
               : families.length
-                ? 'Review findings'
+                ? families[0].batch
+                  ? 'Review findings'
+                  : 'View proofs'
                 : 'Agent setup'}
           </a>
         )}
       </section>
-      <h2>Proof history</h2>
-      {families.map(
-        ({ root, latest, parts, count, complete, total, batch }) => (
+      {families.length > 1 && <h2>Earlier proofs</h2>}
+      {families
+        .slice(1)
+        .map(({ root, latest, parts, count, complete, total, batch }) => (
           <section key={root.id} className="panel ppHistory">
             <div>
               <small>
@@ -565,15 +594,15 @@ function Dashboard({
               <a href="#campaigns">View proofs</a>
             </div>
           </section>
-        ),
-      )}
-      {!families.length && (
-        <p>
-          When your worker starts a proof, its progress will appear here.{' '}
-          {!run && <a href="#campaigns">View comparison and sample runs</a>}
+        ))}
+      {!families.length && !run && (
+        <p className="startGuide">
+          {sample
+            ? 'Use the sample to practice reviewing findings. Nothing will be sent.'
+            : 'Agree on scope and limits in the worker before starting.'}
         </p>
       )}
-      {recent && run && (
+      {families.length > 0 && recent && run && (
         <>
           <h2>Latest comparison or sample</h2>
           <section className="panel ppHistory">
@@ -793,6 +822,8 @@ function Result({
     [note, write] = useState(claim?.note || ''),
     [msg, say] = useState(''),
     [busy, lock] = useState(false)
+  const [detail, expandFinding] = useState<number | undefined>(claim?.item)
+  const [term, searchFinding] = useState('')
   useEffect(() => {
     if (!busy) pin(claim ? id : '')
   }, [busy, claim, id])
@@ -903,7 +934,12 @@ function Result({
         remember(null)
         hold(null)
         write('')
-        say(action === 'release' ? 'Released.' : 'Decision saved.')
+        expandFinding(undefined)
+        say(
+          action === 'release'
+            ? 'Review released. Saved notes are retained.'
+            : 'Decision saved locally. No ticket was filed.',
+        )
       }
       await load()
       refresh()
@@ -934,7 +970,17 @@ function Result({
     )
   const { jobs, report: r } = data
   const visible = jobs.filter(
-    (j) => filter === 'All' || j.state === filter || j.item === claim?.item,
+    (j) =>
+      j.item === claim?.item ||
+      ((filter === 'All' || j.state === filter) &&
+        [
+          ruleTitle(r.findings[j.item].rule),
+          observedText(r.findings[j.item]),
+          ...r.findings[j.item].locations.map((l) => l.route),
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(term.trim().toLowerCase())),
   )
   return (
     <>
@@ -1018,6 +1064,14 @@ function Result({
             <h2 id="review-heading" tabIndex={-1}>
               Review findings
             </h2>
+            <input
+              className="findingSearch"
+              type="search"
+              aria-label="Search findings"
+              placeholder="Search title, evidence or page"
+              value={term}
+              onChange={(e) => searchFinding(e.target.value)}
+            />
             <select
               aria-label="Filter findings"
               value={filter}
@@ -1035,9 +1089,21 @@ function Result({
               ))}
             </select>
           </div>
-          {msg && !visible.some((j) => j.item === feedbackItem) && (
-            <p role="status">{msg}</p>
-          )}
+          <div className="localNotice">
+            <b>
+              {visible.length} of {jobs.length} findings
+            </b>{' '}
+            ·{' '}
+            {r.config.name === 'publication-smoke'
+              ? 'Sample review'
+              : 'Comparison review'}{' '}
+            · Decisions stay here. No tickets are sent.
+          </div>
+          {msg &&
+            (detail === undefined ||
+              !visible.some((j) => j.item === feedbackItem)) && (
+              <p role="status">{msg}</p>
+            )}
           {!visible.length && (
             <p>
               No matching findings. Check coverage for anything the browser
@@ -1048,157 +1114,191 @@ function Result({
             const f = r.findings[j.item]
             return (
               <article
-                className="panel"
+                className="findingCard"
                 key={j.item}
                 tabIndex={-1}
                 id={'finding-' + j.item}
               >
-                <div className="line">
-                  <h3>{ruleTitle(f.rule)}</h3>
+                <button
+                  type="button"
+                  className="findingSummary"
+                  aria-expanded={detail === j.item}
+                  disabled={busy || (!!claim && claim.item !== j.item)}
+                  onClick={() =>
+                    expandFinding(
+                      detail === j.item && !claim ? undefined : j.item,
+                    )
+                  }
+                >
                   <span className="tag">{ruleTitle(j.outcome || j.state)}</span>
-                </div>
-                <p>
-                  {ruleTitle(j.stage)} &middot;{' '}
-                  {Array.from(
-                    new Set(
-                      f.locations.map(
-                        (l) =>
-                          buildSide(r.config.builds, l.build) +
-                          Object.values(l.build).join(' / '),
-                      ),
-                    ),
-                  ).join(', ')}
-                </p>
-                <div className="columns evidencePair">
-                  <p>
-                    <b>Expected</b>
-                    <br />{' '}
-                    {expectation[f.rule] ||
-                      'The page passes the ' +
-                        f.rule.replaceAll('-', ' ') +
-                        ' check.'}
-                  </p>
-                  <p>
-                    <b>Observed</b>
-                    <br />
-                    {observedText(f)}
-                  </p>
-                </div>
-                {claim?.item !== j.item && draft(j.item) && (
-                  <details>
-                    <summary>Recovered draft in this tab</summary>
-                    <p>{draft(j.item)}</p>
-                  </details>
-                )}
-                {j.state === 'Stale' && (
-                  <p>
-                    A newer run replaced this finding. Select the latest report
-                    to review it.
-                  </p>
-                )}
-                {j.state === 'In review' && j.expires && (
-                  <p>
+                  <span>
+                    <strong>{ruleTitle(f.rule)}</strong>
+                    <small>
+                      {f.locations[0]?.route || 'Report'} · {f.locations.length}{' '}
+                      {f.locations.length === 1 ? 'occurrence' : 'occurrences'}{' '}
+                      {draft(j.item) ? ' · Draft saved' : ''}
+                    </small>
+                  </span>
+                  <span>
                     {claim?.item === j.item
-                      ? 'Your review in this tab'
-                      : j.studio
-                        ? 'Open in another Studio tab'
-                        : 'Held by another session'}{' '}
-                    until {new Date(j.expires * 1000).toLocaleTimeString()}.
-                    {!!j.studio &&
-                      claim?.item !== j.item &&
-                      ' Take over if that tab is closed. Unsaved text stays in the other tab.'}
-                  </p>
-                )}
-                <details>
-                  <summary>Where it appeared · {f.locations.length}</summary>
-                  {f.locations.map((l, i) => (
-                    <p key={i}>
-                      {l.route} · {l.viewport} ·{' '}
-                      {Object.values(l.build).join(' / ')}
-                    </p>
-                  ))}
-                </details>
-                {j.result && <p>{j.result}</p>}
-                {j.outcome && (
-                  <Correction
-                    key={id + '-' + j.item}
-                    id={id}
-                    job={j}
-                    reload={load}
-                  />
-                )}
-                {decisionHistory(id, j).map((line, i) => (
-                  <p key={i}>{line}</p>
-                ))}
-                {msg && feedbackItem === j.item && (
-                  <p role="status" className="reviewMessage">
-                    {msg}
-                  </p>
-                )}
-                {claim?.item === j.item ? (
-                  <>
-                    <label>
-                      Review note
-                      <textarea
-                        value={note}
-                        maxLength={4000}
-                        onChange={(e) => {
-                          write(e.target.value)
-                          remember({ ...claim, note: e.target.value })
-                        }}
-                      />
-                    </label>
+                      ? 'In review'
+                      : detail === j.item
+                        ? 'Close'
+                        : 'Details ›'}
+                  </span>
+                </button>
+                {detail === j.item && (
+                  <div className="findingBody">
                     <p>
-                      Enter a note to save or decide. Release discards unsaved
-                      edits.
+                      {ruleTitle(j.stage)} &middot;{' '}
+                      {Array.from(
+                        new Set(
+                          f.locations.map(
+                            (l) =>
+                              buildSide(r.config.builds, l.build) +
+                              Object.values(l.build).join(' / '),
+                          ),
+                        ),
+                      ).join(', ')}
                     </p>
-                    <div className="line">
-                      {['confirmed', 'dismissed', 'needs-evidence'].map((s) => (
-                        <button
-                          key={s}
-                          disabled={busy || !note.trim()}
-                          onClick={() => review('finish', j.item, s)}
-                        >
-                          {s === 'confirmed'
-                            ? 'Confirm'
-                            : s === 'dismissed'
-                              ? 'Dismiss'
-                              : 'Needs evidence'}
-                        </button>
-                      ))}
-                      <button
-                        className="light"
-                        disabled={busy || !note.trim()}
-                        onClick={() => review('checkpoint', j.item)}
-                      >
-                        Save note
-                      </button>
-                      <button
-                        className="light"
-                        disabled={busy}
-                        onClick={() => review('release', j.item)}
-                      >
-                        Release
-                      </button>
+                    <div className="columns evidencePair">
+                      <p>
+                        <b>Expected</b>
+                        <br />{' '}
+                        {expectation[f.rule] ||
+                          'The page passes the ' +
+                            f.rule.replaceAll('-', ' ') +
+                            ' check.'}
+                      </p>
+                      <p>
+                        <b>Observed</b>
+                        <br />
+                        {observedText(f)}
+                      </p>
                     </div>
-                  </>
-                ) : j.state === 'Waiting' ? (
-                  <button
-                    disabled={busy || !!claim}
-                    onClick={() => review('claim', j.item)}
-                  >
-                    Review finding
-                  </button>
-                ) : (
-                  j.state === 'In review' &&
-                  !!j.studio && (
-                    <button
-                      disabled={busy || !!claim}
-                      onClick={() => review('takeover', j.item)}
-                    >
-                      Take over review
-                    </button>
-                  )
+                    {claim?.item !== j.item && draft(j.item) && (
+                      <details>
+                        <summary>Recovered draft in this tab</summary>
+                        <p>{draft(j.item)}</p>
+                      </details>
+                    )}
+                    {j.state === 'Stale' && (
+                      <p>
+                        A newer run replaced this finding. Select the latest
+                        report to review it.
+                      </p>
+                    )}
+                    {j.state === 'In review' && j.expires && (
+                      <p>
+                        {claim?.item === j.item
+                          ? 'Your review in this tab'
+                          : j.studio
+                            ? 'Open in another Studio tab'
+                            : 'Held by another session'}{' '}
+                        until {new Date(j.expires * 1000).toLocaleTimeString()}.
+                        {!!j.studio &&
+                          claim?.item !== j.item &&
+                          ' Take over if that tab is closed. Unsaved text stays in the other tab.'}
+                      </p>
+                    )}
+                    <details>
+                      <summary>
+                        Where it appeared · {f.locations.length}
+                      </summary>
+                      {f.locations.map((l, i) => (
+                        <p key={i}>
+                          {l.route} · {l.viewport} ·{' '}
+                          {Object.values(l.build).join(' / ')}
+                        </p>
+                      ))}
+                    </details>
+                    {j.result && <p>{j.result}</p>}
+                    {j.outcome && (
+                      <Correction
+                        key={id + '-' + j.item}
+                        id={id}
+                        job={j}
+                        reload={load}
+                      />
+                    )}
+                    {decisionHistory(id, j).map((line, i) => (
+                      <p key={i}>{line}</p>
+                    ))}
+                    {msg && feedbackItem === j.item && (
+                      <p role="status" className="reviewMessage">
+                        {msg}
+                      </p>
+                    )}
+                    {claim?.item === j.item ? (
+                      <>
+                        <label>
+                          Review note
+                          <textarea
+                            value={note}
+                            maxLength={4000}
+                            onChange={(e) => {
+                              write(e.target.value)
+                              remember({ ...claim, note: e.target.value })
+                            }}
+                          />
+                        </label>
+                        <p>
+                          This review is reserved for you. Add a note to decide.
+                          Release discards unsaved edits.
+                        </p>
+                        <div className="line">
+                          {['confirmed', 'dismissed', 'needs-evidence'].map(
+                            (s) => (
+                              <button
+                                key={s}
+                                disabled={busy || !note.trim()}
+                                onClick={() => review('finish', j.item, s)}
+                              >
+                                {s === 'confirmed'
+                                  ? 'Confirm'
+                                  : s === 'dismissed'
+                                    ? 'Dismiss'
+                                    : 'Needs evidence'}
+                              </button>
+                            ),
+                          )}
+                        </div>
+                        <div className="line noteActions">
+                          <button
+                            className="light"
+                            disabled={busy || !note.trim()}
+                            onClick={() => review('checkpoint', j.item)}
+                          >
+                            Save note
+                          </button>
+                          <button
+                            className="light"
+                            disabled={busy}
+                            onClick={() => review('release', j.item)}
+                          >
+                            Release
+                          </button>
+                        </div>
+                      </>
+                    ) : j.state === 'Waiting' ? (
+                      <button
+                        disabled={busy || !!claim}
+                        onClick={() => review('claim', j.item)}
+                      >
+                        Review finding
+                      </button>
+                    ) : (
+                      j.state === 'In review' &&
+                      !!j.studio && (
+                        <button
+                          disabled={busy || !!claim}
+                          onClick={() => review('takeover', j.item)}
+                        >
+                          Take over review
+                        </button>
+                      )
+                    )}
+                  </div>
                 )}
               </article>
             )
@@ -1418,9 +1518,14 @@ function TextCheck() {
     </section>
   )
 }
-function Settings() {
+type RunDefaults = { revision: number; settings: Record<string, number> }
+function Settings({
+  pending,
+}: {
+  pending: { current: RunDefaults | undefined }
+}) {
   type Config = { revision: number; settings: Record<string, number> }
-  const [draft, set] = useState<Config>(),
+  const [draft, set] = useState<Config | undefined>(pending.current),
     [message, say] = useState('')
   const editRevision = useRef(0)
   const load = async (revision = editRevision.current) => {
@@ -1435,7 +1540,9 @@ function Settings() {
     }
   }
   useEffect(() => {
-    void load()
+    if (!pending.current) void load()
+    else
+      say('Unsaved changes. Save settings to apply them or reload to discard.')
   }, [])
   const fields: Record<string, [string, number, number]> = {
     maxPagesPerJourney: ['Pages per journey', 1, 4],
@@ -1451,6 +1558,7 @@ function Settings() {
         try {
           const revision = ++editRevision.current
           await api('/preferences', draft)
+          if (pending.current === draft) pending.current = undefined
           if (await load(revision)) say('Settings saved.')
         } catch {
           say('Settings changed or invalid. Reload and review before saving.')
@@ -1458,6 +1566,10 @@ function Settings() {
       }}
     >
       <h2>Run defaults</h2>
+      <p>
+        Pages per journey limits each path separately. The time limit applies to
+        each page load. These settings leave active proofs unchanged.
+      </p>
       {draft && (
         <>
           <p>Revision {draft.revision} · Applies to future runs</p>
@@ -1482,18 +1594,20 @@ function Settings() {
                     say(
                       'Unsaved changes. Save settings to apply them or reload to discard.',
                     )
-                    set({
-                      ...draft,
-                      settings: {
-                        ...draft.settings,
-                        [key]:
-                          e.target.value === ''
-                            ? NaN
-                            : key === 'timeoutMs'
-                              ? Math.round(Number(e.target.value) * 1000)
-                              : Number(e.target.value),
-                      },
-                    })
+                    set(
+                      (pending.current = {
+                        ...draft,
+                        settings: {
+                          ...draft.settings,
+                          [key]:
+                            e.target.value === ''
+                              ? NaN
+                              : key === 'timeoutMs'
+                                ? Math.round(Number(e.target.value) * 1000)
+                                : Number(e.target.value),
+                        },
+                      }),
+                    )
                   }}
                 />
               </label>
@@ -2737,6 +2851,10 @@ function Verification({ open }: { open: (id: string, key: string) => void }) {
     [busy, wait] = useState(true),
     [notice, say] = useState(''),
     [filter, choose] = useState('All')
+  const [selectedChecks, selectChecks] = useState<string[]>([])
+  const [lastSync, setSync] = useState<number>()
+  const checkId = (r: CheckRow) =>
+    JSON.stringify([r.id, r.key, r.reference, r.remote?.deployment, r.phase])
   const serial = useRef(0)
   async function load(sync = false, quiet = false) {
     const n = ++serial.current
@@ -2755,6 +2873,14 @@ function Verification({ open }: { open: (id: string, key: string) => void }) {
       })
       if (n !== serial.current) return
       set(data.items)
+      if (result) setSync(Date.now())
+      selectChecks((prev) =>
+        prev.filter((id) =>
+          data.items.some(
+            (r) => r.phase === 'Ready to retest' && checkId(r) === id,
+          ),
+        ),
+      )
       ready(true)
       if (result)
         say(
@@ -2790,6 +2916,13 @@ function Verification({ open }: { open: (id: string, key: string) => void }) {
     return () => clearInterval(timer)
   }, [busy])
   const shown = rows.filter((r) => filter === 'All' || r.phase === filter)
+  const deployed = shown.filter(
+    (r) => r.phase === 'Ready to retest' && !!r.reference,
+  )
+  const selectedFixes = deployed.filter((r) =>
+    selectedChecks.includes(checkId(r)),
+  )
+  const lastChecked = Math.max(0, ...rows.map((r) => r.checked || 0))
   // Reporting tool controls act on filed reports, so they wait until there is one.
   if (!rows.length)
     return (
@@ -2824,15 +2957,20 @@ function Verification({ open }: { open: (id: string, key: string) => void }) {
         <button disabled={busy} onClick={() => load(true)}>
           Refresh {tool.name}
         </button>
-        <VerifyFixes
-          destination={tool.name}
-          refs={shown.map((r) => String(r.reference || ''))}
-        />
       </div>
       <p>
-        Refresh the report status, then ask your CLI agent to retest the live
-        fixes. Percy records a local verdict. {tool.name} controls closure.
+        {lastSync
+          ? 'Last refresh completed ' + date(lastSync)
+          : lastChecked
+            ? 'Most recent receipt check ' + date(lastChecked * 1000)
+            : 'No receipt checks recorded yet.'}
       </p>
+      <ol className="flowSteps">
+        <li>Refresh ticket status</li>
+        <li>Select deployed fixes</li>
+        <li>Copy the retest request to your worker</li>
+        <li>Review recorded outcomes here</li>
+      </ol>
       <div role="status">{busy ? 'Checking reports…' : notice}</div>
       <div className="row">
         {[
@@ -2856,95 +2994,145 @@ function Verification({ open }: { open: (id: string, key: string) => void }) {
               key={name}
               aria-pressed={filter === name}
               className={filter === name ? '' : 'light'}
-              onClick={() => choose(name)}
+              onClick={() => {
+                choose(name)
+                selectChecks([])
+              }}
             >
               {name} ({count})
             </button>
           ) : null
         })}
       </div>
+      {!!deployed.length && (
+        <div className="retestBar">
+          <label>
+            <input
+              type="checkbox"
+              checked={selectedFixes.length === deployed.length}
+              onChange={(e) =>
+                selectChecks(e.target.checked ? deployed.map(checkId) : [])
+              }
+            />{' '}
+            Select deployed fixes ({deployed.length})
+          </label>
+          <strong>{selectedFixes.length} selected</strong>
+          <VerifyFixes
+            key={JSON.stringify(selectedChecks)}
+            destination={tool.name}
+            refs={selectedFixes.map((r) => String(r.reference))}
+            passes={[...new Set(selectedFixes.map((r) => r.id))]}
+          />
+        </div>
+      )}
       {!shown.length && !busy && (
         <p>No reports in this view. Choose All to see the other reports.</p>
       )}
       {shown.map((r) => (
-        <details key={r.id + r.key}>
-          <summary>
-            <strong>
-              #{r.reference} · {r.phase}
-            </strong>{' '}
-            {r.draft.title}
-          </summary>
-          <p>
-            {tool.name} · {r.remote?.status || 'Not checked'}{' '}
-            {r.checked && ' · ' + date(r.checked * 1000)}
-          </p>
-          {r.remote?.gateway && (
-            <p>Gateway build {r.remote.gateway.slice(0, 12)}</p>
+        <div className="receiptRow" key={checkId(r)}>
+          {deployed.includes(r) ? (
+            <input
+              type="checkbox"
+              aria-label={'Retest #' + r.reference}
+              checked={selectedChecks.includes(checkId(r))}
+              onChange={(e) =>
+                selectChecks(
+                  e.target.checked
+                    ? [...selectedChecks, checkId(r)]
+                    : selectedChecks.filter((k) => k !== checkId(r)),
+                )
+              }
+            />
+          ) : (
+            <span />
           )}
-          {r.remote?.deployment && (
-            <p>Application build {r.remote.deployment.slice(0, 12)}</p>
-          )}
-          {r.remote?.question && <blockquote>{r.remote.question}</blockquote>}
-          <p>
-            {r.page.origin}
-            {r.page.route} · {r.viewport} · {r.page.language} · Original build{' '}
-            {r.originalBuild}
-          </p>
-          <p>
-            <b>Reproduce</b> {r.draft.steps}
-          </p>
-          <p>
-            <b>Expected</b> {r.draft.expected}
-          </p>
-          <p>
-            <b>Original observation</b> {r.draft.observed}
-          </p>
-          {r.originalEvidence && (
-            <p>Original evidence · {r.originalEvidence}</p>
-          )}
-          {r.current?.state === 'Verification in progress' && (
+          <details>
+            <summary>
+              <strong>
+                #{r.reference} · {r.phase}
+              </strong>{' '}
+              {r.draft.title}
+              <small>
+                {r.remote?.status || 'Status unknown'} ·{' '}
+                {r.remote?.deployment
+                  ? 'Build ' + r.remote.deployment.slice(0, 12)
+                  : 'Deployment unconfirmed'}{' '}
+                · {r.history.length} recorded checks
+              </small>
+            </summary>
             <p>
-              {r.phase === 'Blocked'
-                ? 'Check expired. Start a fresh check.'
-                : 'Checking ' + r.current.build + ' as ' + r.current.role}
+              {tool.name} · {r.remote?.status || 'Not checked'}{' '}
+              {r.checked && ' · ' + date(r.checked * 1000)}
             </p>
-          )}
-          {r.history.length > 0 && !r.current && (
+            {r.remote?.gateway && (
+              <p>Gateway build {r.remote.gateway.slice(0, 12)}</p>
+            )}
+            {r.remote?.deployment && (
+              <p>Application build {r.remote.deployment.slice(0, 12)}</p>
+            )}
+            {r.remote?.question && <blockquote>{r.remote.question}</blockquote>}
             <p>
-              Earlier evidence only. The deployment or report status changed.
+              {r.page.origin}
+              {r.page.route} · {r.viewport} · {r.page.language} · Original build{' '}
+              {r.originalBuild}
             </p>
-          )}
-          {r.history.map((v, index) => (
-            <article key={index}>
-              <b>
-                {v.state} · {date(v.at * 1000)}
-              </b>
-              {v.build && (
-                <p>
-                  Build {v.build.slice(0, 12)} {v.buildSource} · {v.role}
-                </p>
-              )}
-              <p>{v.reason || v.observed}</p>
-              {v.correction && (
-                <p>
-                  <b>Evidence correction</b> {v.correction}
-                </p>
-              )}
-              {v.regression && <p>Regression check · {v.regression}</p>}
-              {v.evidence && (
-                <small>
-                  {v.evidence.browser} · {v.evidence.width} ×{' '}
-                  {v.evidence.height} · Capture fingerprint {v.evidence.digest}
-                </small>
-              )}
-            </article>
-          ))}
-          <button className="light" onClick={() => open(r.id, r.key)}>
-            {r.phase === 'Still broken' && r.remote?.canReportFailure
-              ? 'Review failed retest for #' + r.reference
-              : 'Review original finding'}
-          </button>
-        </details>
+            <p>
+              <b>Reproduce</b> {r.draft.steps}
+            </p>
+            <p>
+              <b>Expected</b> {r.draft.expected}
+            </p>
+            <p>
+              <b>Original observation</b> {r.draft.observed}
+            </p>
+            {r.originalEvidence && (
+              <p>Original evidence · {r.originalEvidence}</p>
+            )}
+            {r.current?.state === 'Verification in progress' && (
+              <p>
+                {r.phase === 'Blocked'
+                  ? 'Check expired. Start a fresh check.'
+                  : 'Checking ' + r.current.build + ' as ' + r.current.role}
+              </p>
+            )}
+            {r.history.length > 0 && !r.current && (
+              <p>
+                Earlier evidence only. The deployment or report status changed.
+              </p>
+            )}
+            {r.history.map((v, index) => (
+              <article key={index}>
+                <b>
+                  {v.state} · {date(v.at * 1000)}
+                </b>
+                {v.build && (
+                  <p>
+                    Build {v.build.slice(0, 12)} {v.buildSource} · {v.role}
+                  </p>
+                )}
+                <p>{v.reason || v.observed}</p>
+                {v.correction && (
+                  <p>
+                    <b>Evidence correction</b> {v.correction}
+                  </p>
+                )}
+                {v.regression && <p>Regression check · {v.regression}</p>}
+                {v.evidence && (
+                  <small>
+                    {v.evidence.browser} · {v.evidence.width} ×{' '}
+                    {v.evidence.height} · Capture fingerprint{' '}
+                    {v.evidence.digest}
+                  </small>
+                )}
+              </article>
+            ))}
+            <button className="light" onClick={() => open(r.id, r.key)}>
+              {r.phase === 'Still broken' && r.remote?.canReportFailure
+                ? 'Review failed retest for #' + r.reference
+                : 'Review original finding'}
+            </button>
+          </details>
+        </div>
       ))}
     </section>
   )
@@ -3501,11 +3689,13 @@ type Board = {
   items: Ticket[]
 }
 function SwarmReview({
+  follow = false,
   project,
   family,
 }: {
   project: string
   family: Assignment[]
+  follow?: boolean
 }) {
   const assignment = family[0].id
   const passes = family.map((a) => a.id)
@@ -3518,7 +3708,9 @@ function SwarmReview({
   const [board, setBoard] = useState<Board>(),
     [ids, select] = useState<string[]>([]),
     [open, expand] = useState(false),
-    [approval, preview] = useState(''),
+    [approval, preview] = useState<{ ids: string[]; token: string[] } | null>(
+      null,
+    ),
     [busy, wait] = useState(false),
     [message, notify] = useState(''),
     [ready, confirm] = useState(false)
@@ -3527,6 +3719,7 @@ function SwarmReview({
   const label = owner(c, project)?.name || project
   const notice = useRef<HTMLDivElement>(null)
   const [sending, setSending] = useState(false)
+  const [groupProgress, setGroupProgress] = useState('')
   useEffect(() => {
     if (sending || (message && !busy)) {
       notice.current?.focus({ preventScroll: true })
@@ -3636,7 +3829,7 @@ function SwarmReview({
         .includes(query.toLowerCase().trim()),
   )
   const candidates = unique(filtered.filter((r) => !r.blocked))
-  const size = 12
+  const size = 50
   const list = approval ? selected : filtered
   const offset =
     Math.min(page, Math.max(0, Math.ceil(list.length / size) - 1)) * size
@@ -3676,7 +3869,7 @@ function SwarmReview({
   }
   function change(next: string[]) {
     select(board!.items.filter((r) => next.includes(r.id)).map((r) => r.id))
-    preview('')
+    preview(null)
     confirm(false)
     notify('')
   }
@@ -3685,37 +3878,98 @@ function SwarmReview({
     notify('')
     try {
       if (action === 'preview') {
-        const result = await request<{
-          approval: string
-          items: {
-            title: string
-            description: string
-            priority: string
-            request_id: string
-          }[]
-        }>(action, { app, ids })
+        const token: string[] = []
         if (
-          result.items.some(
-            (v, i) =>
-              v.title !== selected[i].title ||
-              v.description !== selected[i].description ||
-              v.priority !== selected[i].priority ||
-              v.request_id !== selected[i].k,
-          )
+          !ids.length ||
+          ids.length !== selected.length ||
+          unique(selected).length !== ids.length
         )
           throw Error()
+        for (let start = 0; start < ids.length; start += 50) {
+          const portion = ids.slice(start, start + 50)
+          setGroupProgress(
+            'Preparing ' +
+              (start + 1) +
+              '–' +
+              (start + portion.length) +
+              ' of ' +
+              ids.length,
+          )
+          const result = await request<{
+            approval: string
+            host: string
+            app: string
+            items: {
+              title: string
+              description: string
+              priority: string
+              request_id: string
+            }[]
+          }>(action, { app, ids: portion })
+          if (
+            result.app !== app ||
+            (board?.host && result.host !== board.host) ||
+            !result.approval ||
+            result.items.length !== portion.length ||
+            result.items.some(
+              (v, i) =>
+                v.title !== selected[start + i].title ||
+                v.description !== selected[start + i].description ||
+                v.priority !== selected[start + i].priority ||
+                v.request_id !== selected[start + i].k,
+            )
+          )
+            throw Error()
+          token.push(result.approval)
+        }
         turn(0)
-        preview(result.approval)
+        preview({ ids: [...ids], token })
         confirm(false)
       } else {
         let note = ''
         if (action === 'send') {
+          if (
+            !ready ||
+            !approval ||
+            approval.ids.length !== ids.length ||
+            ids.some((v, i) => v !== approval.ids[i])
+          )
+            throw Error()
           setSending(true)
-          const result = await request<{
-            receipts: { id: string; task: string }[]
-            failed: string[]
-          }>(action, { app, ids, approval }).catch(() => null)
-          const receipts = new Map(result?.receipts.map((r) => [r.id, r.task]))
+          const receipts = new Map<string, string>()
+          const attempted = new Set<string>()
+          for (let n = 0; n < approval.token.length; n++) {
+            const portion = approval.ids.slice(n * 50, n * 50 + 50)
+            portion.forEach((id) => attempted.add(id))
+            setGroupProgress(
+              'Submitting ' +
+                (n * 50 + 1) +
+                '–' +
+                attempted.size +
+                ' of ' +
+                ids.length +
+                ' · ' +
+                receipts.size +
+                ' receipts saved',
+            )
+            const result = await request<{
+              receipts: { id: string; task: string }[]
+              failed: string[]
+            }>(action, {
+              app,
+              ids: portion,
+              approval: approval.token[n],
+            }).catch(() => null)
+            for (const receipt of result?.receipts || [])
+              if (receipt.task && portion.includes(receipt.id))
+                receipts.set(receipt.id, receipt.task)
+            if (
+              !result ||
+              result.failed.length ||
+              portion.some((id) => !receipts.has(id))
+            )
+              break
+          }
           let data: Board
           let stale = false
           try {
@@ -3726,7 +3980,7 @@ function SwarmReview({
             data = {
               ...board!,
               items: board!.items.map((row) => {
-                if (!ids.includes(row.id)) return row
+                if (!attempted.has(row.id)) return row
                 const task = receipts.get(row.id)
                 return task
                   ? { ...row, task, blocked: true, retry: false }
@@ -3735,14 +3989,23 @@ function SwarmReview({
             }
           }
           const confirmed = data.items.filter(
-            (row) => ids.includes(row.id) && row.task,
+            (row) => attempted.has(row.id) && row.task,
           ).length
-          const missing = ids.length - confirmed
+          const unsent = ids.filter((id) => !attempted.has(id))
+          const missing = attempted.size - confirmed
           setBoard(data)
           resetView()
           setPass('')
           search('')
-          setBucket(missing ? 'Held' : 'Submitted')
+          setBucket(unsent.length ? 'All' : missing ? 'Held' : 'Submitted')
+          if (unsent.length)
+            select(
+              data.items
+                .filter(
+                  (row) => unsent.includes(row.id) && !row.blocked && !row.task,
+                )
+                .map((row) => row.id),
+            )
           if (
             missing &&
             data.items.some(
@@ -3752,7 +4015,9 @@ function SwarmReview({
           )
             setBucket('All')
           notify(
-            (missing ? 'Submission incomplete. ' : 'Submission confirmed. ') +
+            (missing || unsent.length
+              ? 'Submission incomplete. '
+              : 'Submission confirmed. ') +
               confirmed +
               ' of ' +
               ids.length +
@@ -3762,6 +4027,11 @@ function SwarmReview({
               (missing
                 ? missing + ' unconfirmed. Refresh receipts before retrying.'
                 : 'Receipts saved. No sync needed.') +
+              (unsent.length
+                ? ' ' +
+                  unsent.length +
+                  ' never attempted. Review remaining drafts before sending.'
+                : '') +
               (stale
                 ? ' The full list could not refresh. Refresh receipts to update it.'
                 : ''),
@@ -3788,32 +4058,131 @@ function SwarmReview({
         notify(note)
       }
     } catch {
-      preview('')
+      preview(null)
       confirm(false)
       notify(
-        'Could not confirm this action. Refresh receipts before retrying. Only a saved receipt confirms a submission.',
+        action === 'preview'
+          ? 'Preview could not be verified. Refresh receipts and check the destination and drafts. Nothing was sent.'
+          : 'Could not confirm this action. Refresh receipts before retrying. Only a saved receipt confirms a submission.',
       )
     } finally {
+      setGroupProgress('')
       setSending(false)
       wait(false)
     }
   }
+  if (follow)
+    return (
+      <section className="panel followBoard">
+        <div className="line">
+          <h3>
+            {target.label} · {filed.length} receipts
+          </h3>
+          <button
+            className="light"
+            disabled={busy || !!board.off || !filed.length}
+            onClick={() => act('sync')}
+          >
+            Sync ticket status
+          </button>
+        </div>
+        <div ref={notice} role="status" tabIndex={-1}>
+          {busy ? 'Checking ticket status…' : board.off || message}
+        </div>
+        {!filed.length ? (
+          <p>
+            No submitted tickets for this proof.{' '}
+            <a href="#results">Review findings</a>
+          </p>
+        ) : (
+          <>
+            <div className="line">
+              <strong>{queue.length} ready to verify</strong>
+              {queue.length > 0 && !busy && (
+                <VerifyFixes
+                  storage={project}
+                  development
+                  destination={tasks.name}
+                  passes={passes}
+                  refs={queue.map((r) => r.task!)}
+                />
+              )}
+            </div>
+            <p>
+              Only tickets with a full deployment are included in the
+              verification request.
+            </p>
+            {[...queue, ...filed.filter((r) => !queue.includes(r))].map((r) => (
+              <div key={r.id} className="followTicket">
+                <div>
+                  <strong>{r.title}</strong>
+                  <small>
+                    {r.status?.deployments
+                      .filter((d) => d.whole)
+                      .map((d) => d.environment)
+                      .join(', ') ||
+                      r.status?.state ||
+                      'Status not checked'}
+                  </small>
+                </div>
+                <span>
+                  {queue.includes(r)
+                    ? 'Ready to verify'
+                    : 'Awaiting deployment'}
+                </span>
+                <details>
+                  <summary>Receipt and build</summary>
+                  {taskLink(r.task!)}
+                  {r.status?.deployments.map((d, i) => (
+                    <p key={i}>
+                      {d.environment} · {d.reference}
+                    </p>
+                  ))}
+                </details>
+              </div>
+            ))}
+          </>
+        )}
+      </section>
+    )
   return (
     <div className="swarmReview">
-      <button type="button" aria-expanded={open} onClick={() => expand(!open)}>
-        {open
-          ? `Close ${tasks.name} review`
-          : eligible.length
-            ? `Send to ${tasks.name}`
-            : filed.length
-              ? `View ${tasks.name} receipts`
-              : 'Review findings'}
-      </button>
-      <span>
+      <div className="swarmSummary">
+        <strong>
+          {tasks.name} · {target.label}
+        </strong>
+        <span>
+          {filed.length} submitted · {eligible.length} eligible · {queue.length}{' '}
+          ready to verify
+        </span>
+      </div>
+      <div className="swarmCommands">
         {' '}
-        {target.label} · {filed.length} submitted to {tasks.name} ·{' '}
-        {eligible.length} eligible · {queue.length} ready to verify
-      </span>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => expand(!open)}
+        >
+          {open
+            ? `Close ${tasks.name} review`
+            : eligible.length
+              ? `Send to ${tasks.name}`
+              : filed.length
+                ? `View ${tasks.name} receipts`
+                : 'Review findings'}
+        </button>
+        {!busy && !approval && (
+          <VerifyFixes
+            storage={project}
+            development
+            destination={
+              tasks.name === 'Swarm' ? 'Swarm' : tasks.name + ' (Swarm)'
+            }
+            passes={passes}
+            refs={(queue.length ? queue : filed).map((r) => r.task!)}
+          />
+        )}
+      </div>{' '}
       {board.off && (
         <p role="status">
           {board.off} Receipts stay readable. Nothing is sent or refreshed.
@@ -3826,30 +4195,24 @@ function SwarmReview({
         tabIndex={-1}
         className="swarmNotice"
       >
-        {sending
-          ? 'Submitting ' +
-            ids.length +
-            ` to ${tasks.name} for ` +
-            target.label +
-            '… Waiting for receipts.'
-          : busy
-            ? `Working with ${tasks.name}…`
-            : message}
+        {groupProgress ||
+          (sending
+            ? 'Submitting ' +
+              ids.length +
+              ` to ${tasks.name} for ` +
+              target.label +
+              '… Waiting for receipts.'
+            : busy
+              ? `Working with ${tasks.name}…`
+              : message)}
       </div>
-      {!busy && !approval && (
-        <VerifyFixes
-          storage={project}
-          development
-          destination={
-            tasks.name === 'Swarm' ? 'Swarm' : tasks.name + ' (Swarm)'
-          }
-          passes={passes}
-          refs={filed.map((r) => r.task!)}
-        />
-      )}
       {open && (
         <fieldset disabled={busy}>
-          <legend>Review {tasks.name} drafts</legend>
+          <legend>
+            {eligible.length
+              ? 'Review ' + tasks.name + ' drafts'
+              : tasks.name + ' receipts and status'}
+          </legend>
           {!approval && (
             <div className="queueWorkspace">
               {family.length > 1 && (
@@ -3920,57 +4283,77 @@ function SwarmReview({
               />
             </div>
           )}
-          <label>
-            Destination{' '}
-            <select
-              value={target.app}
-              disabled={!!approval}
-              onChange={(e) => {
-                resetView()
-                act('list', e.target.value)
-              }}
-            >
-              {board.targets.map((t) => (
-                <option key={t.app} value={t.app}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p>
-            Original evidence stays read-only. {tasks.name} receives the
-            selected text as unassigned drafts from Percy (Proof Parlour). No
-            screenshots or session files are sent.
-          </p>
-          <p>
-            Duplicate checks cover this batch and Proof Parlour receipts for
-            this project. Check the{' '}
-            {target.board ? (
-              <a href={target.board} target="_blank" rel="noreferrer">
-                {tasks.name} board
-              </a>
-            ) : (
-              `${tasks.name} board`
-            )}{' '}
-            for tickets filed elsewhere.
-          </p>
+          {(eligible.length > 0 || board.targets.length > 1) && (
+            <label>
+              Destination{' '}
+              <select
+                value={target.app}
+                disabled={!!approval}
+                onChange={(e) => {
+                  resetView()
+                  act('list', e.target.value)
+                }}
+              >
+                {board.targets.map((t) => (
+                  <option key={t.app} value={t.app}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {eligible.length > 0 && (
+            <details open={!!approval}>
+              <summary>What gets sent and how duplicates are checked</summary>
+              <p>
+                Original evidence stays read-only. {tasks.name} receives the
+                selected text as unassigned drafts from Percy (Proof Parlour).
+                No screenshots or session files are sent.
+              </p>
+              <p>
+                Duplicate checks cover this batch and Proof Parlour receipts for
+                this project. Check the{' '}
+                {target.board ? (
+                  <a href={target.board} target="_blank" rel="noreferrer">
+                    {tasks.name} board
+                  </a>
+                ) : (
+                  `${tasks.name} board`
+                )}{' '}
+                for tickets filed elsewhere.
+              </p>
+            </details>
+          )}
           {!approval && (
             <div className="swarmActions">
-              <button
-                className="light"
-                disabled={!candidates.length}
-                onClick={() =>
-                  change(candidates.slice(0, 100).map((r) => r.id))
-                }
-              >
-                {candidates.length > 100
-                  ? 'Select first 100 eligible'
-                  : 'Select all eligible'}{' '}
-                ({candidates.length})
-              </button>
-              <button className="light" onClick={() => change([])}>
-                Clear selection
-              </button>
+              {candidates.length > 0 && (
+                <>
+                  <button
+                    className="light"
+                    disabled={!candidates.length}
+                    onClick={() => {
+                      const onPage = filtered
+                        .slice(offset, offset + size)
+                        .filter((r) => !r.blocked)
+                      change(unique([...onPage, ...selected]).map((r) => r.id))
+                    }}
+                  >
+                    Select page
+                  </button>
+                  <button
+                    className="light"
+                    disabled={!candidates.length}
+                    onClick={() => change(candidates.map((r) => r.id))}
+                  >
+                    Select all eligible ({candidates.length})
+                  </button>
+                </>
+              )}
+              {ids.length > 0 && (
+                <button className="light" onClick={() => change([])}>
+                  Clear selection
+                </button>
+              )}
               <button className="light" onClick={() => act('list')}>
                 Refresh receipts
               </button>
@@ -3985,18 +4368,19 @@ function SwarmReview({
             </div>
           )}
           {!!queue.length && !approval && (
-            <div>
-              <h4>Deployments to check</h4>
+            <details className="deploymentList">
+              <summary>Deployments to check ({queue.length})</summary>
               <p>
                 Retest each affected journey against the listed deployment. A
                 deployment alone does not confirm a fix.
               </p>
               {queue.map((r) => (
-                <p key={r.id}>
-                  {r.title} · {r.task}
-                </p>
+                <div key={r.id}>
+                  <span>{r.title}</span>
+                  <small>{taskLink(r.task!)}</small>
+                </div>
               ))}
-            </div>
+            </details>
           )}
           {approval && (
             <div className="destinationCheck">
@@ -4048,7 +4432,6 @@ function SwarmReview({
                       checked={ids.includes(r.id)}
                       disabled={
                         r.blocked ||
-                        (!ids.includes(r.id) && ids.length >= 100) ||
                         selected.some((s) => s.k === r.k && s.id !== r.id)
                       }
                       onChange={(e) =>
@@ -4633,6 +5016,41 @@ function StaffDesk({ family }: { family: Assignment[] }) {
     [confirm, authorize] = useState(false),
     [edits, edit] = useState<Record<string, DeskRow>>({})
   const [dismissId, dismiss] = useState('')
+  const [previewPage, turnPreview] = useState(0)
+  const [selectionNotice, explainSelection] = useState('')
+  const checkInterrupted = async (failed: DeskRow) => {
+    lock(true)
+    try {
+      const updated = await refresh()
+      const found = updated.find((i) => ident(i) === ident(failed))
+      if (found?.reference) {
+        holdUnknown((old) => old.filter((x) => x !== ident(failed)))
+        if (
+          lastDelivery?.failed &&
+          ident(lastDelivery.failed) === ident(failed)
+        )
+          setLastDelivery({
+            ...lastDelivery,
+            receipts: [...lastDelivery.receipts, found.reference],
+            failed: undefined,
+            interrupted: false,
+          })
+        say('Receipt #' + found.reference + ' confirmed. Nothing resent.')
+      } else if (found?.events.some((e) => e.state === 'unconfirmed')) {
+        await resolveHold(found, 'receipt')
+      } else
+        say(
+          'No confirmed receipt. Check the destination before retrying. Nothing resent.',
+        )
+    } catch {
+      say('Receipt check failed. No report was resent.')
+    } finally {
+      lock(false)
+    }
+  }
+  const [unresolved, holdUnknown] = useState<string[]>([])
+  const [editSeverity, setEditSeverity] = useState('')
+  const [resumeIds, resumeLater] = useState<string[]>([])
   const [retryAt, setRetryAt] = useState(0)
   const [now, tick] = useState(() => Date.now() / 1000)
   useEffect(() => {
@@ -4649,6 +5067,8 @@ function StaffDesk({ family }: { family: Assignment[] }) {
     failed?: DeskRow
   }>()
   function openQueue(queue: string) {
+    if (selected.length)
+      explainSelection('Changing queues cleared your selection.')
     choose([])
     reset()
     clearGroups()
@@ -4866,6 +5286,7 @@ function StaffDesk({ family }: { family: Assignment[] }) {
   )
   const rows = scoped.filter((i) => i.decision !== 'dismissed')
   const eligible = (i: DeskRow) =>
+    !unresolved.includes(ident(i)) &&
     i.decision !== 'dismissed' &&
     !i.reference &&
     !i.duplicate &&
@@ -4951,7 +5372,9 @@ function StaffDesk({ family }: { family: Assignment[] }) {
     ).values(),
   ].sort((a, b) => b - a)
   const estimate = recent.length >= 60 ? recent[59] + 3600 : 0
-  const approvedToSend = ready && chosen.length <= 100 && !limited
+  const approvedToSend = ready && chosen.length === selected.length && !limited
+  const previewOffset =
+    Math.min(previewPage, Math.max(0, Math.ceil(chosen.length / 50) - 1)) * 50
   const normalizedTitle = (i: DeskRow) =>
     (edits[ident(i)] || i).draft.title.trim().toLowerCase()
   const titles = new Map<string, number>()
@@ -5081,6 +5504,10 @@ function StaffDesk({ family }: { family: Assignment[] }) {
     (i) => !publication || publication === i.route,
   )
   const groupChange = () => {
+    if (selected.length)
+      explainSelection(
+        'Changing filters cleared your selection. Select the matching reports to continue.',
+      )
     inspect(false)
     choose([])
     reset()
@@ -5286,6 +5713,23 @@ function StaffDesk({ family }: { family: Assignment[] }) {
         },
       )
       const latest = await refresh()
+      if (choice === 'receipt' && (result.reference || result.released)) {
+        holdUnknown((old) => old.filter((k) => k !== ident(i)))
+        setLastDelivery((old) =>
+          old?.failed && ident(old.failed) === ident(i)
+            ? {
+                ...old,
+                failed: undefined,
+                interrupted: false,
+                receipts: result.reference
+                  ? [...old.receipts, result.reference]
+                  : old.receipts,
+                remaining: old.remaining + (result.reference ? 0 : 1),
+              }
+            : old,
+        )
+        if (result.released) resumeLater((old) => [ident(i), ...old])
+      }
       choose([])
       find('')
       rank('Any')
@@ -5455,7 +5899,9 @@ function StaffDesk({ family }: { family: Assignment[] }) {
   const currentRow = visible[index]
 
   const pending = chosen.filter((i) => !prepared(i))
-  const toSave = chosen.filter((i) => status(i) === 'Draft')
+  const toSave = chosen.filter(
+    (i) => status(i) === 'Draft' || !!edits[ident(i)],
+  )
   const eligibleProof = rows.filter((i) => eligible(i) && !duplicate(i))
   const guidanceRows = eligibleProof.filter(
     (i) => guidance.text && !current(i).draft.steps.includes(guidance.text),
@@ -5493,7 +5939,7 @@ function StaffDesk({ family }: { family: Assignment[] }) {
   ].includes(currentQueue)
   const canPick = (i: DeskRow) => extraQueue || !!prepared(i) || isDraft(i)
   const picked = extraQueue
-    ? onScreen.filter((i) => selection.has(ident(i)))
+    ? visible.filter((i) => selection.has(ident(i)))
     : []
   const handoff = picked.length ? picked : visible
   const browserChecks = handoff.filter(
@@ -5522,6 +5968,7 @@ function StaffDesk({ family }: { family: Assignment[] }) {
     )
   const selectionKey = JSON.stringify(picked.map((i) => [ident(i), i.version]))
   function openPrepared(batch: DeskRow[]) {
+    turnPreview(0)
     beforeSelection.current = { queue: 'Ready', focus: ident(batch[0]) }
     filterBy('Selected')
     inspect(false)
@@ -5605,7 +6052,12 @@ function StaffDesk({ family }: { family: Assignment[] }) {
       : []
 
   const pageBatch = onScreen.filter(canPick)
-  const target = extraQueue ? [] : chosen.length ? chosen : pageBatch
+  const allEligible = visible.filter(canPick)
+  const target = extraQueue ? [] : chosen
+  const resumable = resumeIds.flatMap((key) => {
+    const row = rowsById.get(key)
+    return row && prepared(row) ? [row] : []
+  })
   const drafts = target.filter(isDraft)
   const pageGroups = new Map<string, DeskRow[]>()
   for (const row of onScreen) {
@@ -5614,6 +6066,8 @@ function StaffDesk({ family }: { family: Assignment[] }) {
     pageGroups.get(key)!.push(row)
   }
   function toggleRows(group: DeskRow[]) {
+    explainSelection('')
+    say('')
     const ids = group.filter(canPick).map(ident)
     const next = new Set((extraQueue ? picked : chosen).map(ident))
     const remove = ids.every((id) => next.has(id))
@@ -5631,6 +6085,7 @@ function StaffDesk({ family }: { family: Assignment[] }) {
   }
 
   function selectGroup(group: DeskRow[]) {
+    turnPreview(0)
     if (busy || !group.length) return
     setTools(false)
     inspect(false)
@@ -5645,7 +6100,7 @@ function StaffDesk({ family }: { family: Assignment[] }) {
   function leaveBatch() {
     setTools(false)
     inspect(false)
-    choose([])
+    if (filter !== 'Selected') choose([])
     if (filter === 'Selected') {
       const prior = beforeSelection.current.queue
       filterBy(
@@ -5687,7 +6142,11 @@ function StaffDesk({ family }: { family: Assignment[] }) {
     const receipts: string[] = []
     let interrupted = false,
       paused = false
-    if (action === 'send') setLastDelivery(undefined)
+    if (action === 'send') {
+      if (!approvedToSend || !privacy || !confirm || busy) return
+      setLastDelivery(undefined)
+      resumeLater([])
+    }
     if (action === 'save') focusNext('task', 'item', 'queue')
     else if (action === 'send') focusNext('outcome', 'queue', 'item')
     else focusNext('item', 'queue', 'route')
@@ -5711,69 +6170,77 @@ function StaffDesk({ family }: { family: Assignment[] }) {
       stopAfterCurrent.current = false
       stop(false)
       advance({ action, done: 0, total: batch.length, filed: 0, held: 0 })
-      for (const i of batch) {
-        if (action === 'send' && stopAfterCurrent.current) break
-        const { draft, page } = current(i)
-        const result = await api<{
-          confirmed?: boolean
-          retryAt?: number
-          blocked?: string
-          reference?: string
-        }>('/reporting', {
-          id: i.id,
-          key: i.key,
-          version: i.version,
-          ...(action === 'save'
-            ? {
-                action: 'save',
-                decision: 'approved',
-                draft,
-                page,
-                note: i.note,
-              }
-            : {
-                action: 'studio-create',
-                token: i.plan.token,
-                privacyReviewed: true,
-                confirmed: true,
-              }),
-        })
-        if (action === 'send') {
-          if (result.retryAt) {
-            setRetryAt(result.retryAt)
-            paused = true
-            break
-          }
-          if (result.blocked) held++
-          else if (result.confirmed && result.reference) {
-            count++
-            receipts.push(result.reference)
-          } else throw Error()
-          set((prev) =>
-            prev.map((r) =>
-              ident(r) === ident(i)
-                ? {
-                    ...r,
-                    reference: result.reference || null,
-                    blocked: result.blocked as DeskRow['blocked'],
-                  }
-                : r,
-            ),
-          )
-          choose((prev) => prev.filter((k) => k !== ident(i)))
-        } else count++
-        advance({
-          action,
-          done: count + held,
-          total: batch.length,
-          filed: action === 'send' ? count : 0,
-          held,
-        })
-        edit((prev) => {
-          const next = { ...prev }
-          delete next[ident(i)]
-          return next
-        })
+      for (let start = 0; start < batch.length; start += 50) {
+        if (action === 'send' && (stopAfterCurrent.current || paused)) break
+        for (const i of batch.slice(start, start + 50)) {
+          if (action === 'send' && stopAfterCurrent.current) break
+          const { draft, page } = current(i)
+          const result = await api<{
+            confirmed?: boolean
+            retryAt?: number
+            blocked?: string
+            reference?: string
+          }>('/reporting', {
+            id: i.id,
+            key: i.key,
+            version: i.version,
+            ...(action === 'save'
+              ? {
+                  action: 'save',
+                  decision: 'approved',
+                  draft,
+                  page,
+                  note: i.note,
+                }
+              : {
+                  action: 'studio-create',
+                  token: i.plan.token,
+                  privacyReviewed: true,
+                  confirmed: true,
+                }),
+          })
+          if (action === 'send') {
+            if (result.retryAt) {
+              setRetryAt(result.retryAt)
+              paused = true
+              break
+            }
+            if (
+              result.blocked === 'unconfirmed' ||
+              result.blocked === 'uncertain'
+            )
+              throw Error('Receipt unknown')
+            if (result.blocked) held++
+            else if (result.confirmed && result.reference) {
+              count++
+              receipts.push(result.reference)
+            } else throw Error()
+            set((prev) =>
+              prev.map((r) =>
+                ident(r) === ident(i)
+                  ? {
+                      ...r,
+                      reference: result.reference || null,
+                      blocked: result.blocked as DeskRow['blocked'],
+                    }
+                  : r,
+              ),
+            )
+            choose((prev) => prev.filter((k) => k !== ident(i)))
+          } else count++
+          advance({
+            action,
+            done: count + held,
+            total: batch.length,
+            filed: action === 'send' ? count : 0,
+            held,
+          })
+          edit((prev) => {
+            const next = { ...prev }
+            delete next[ident(i)]
+            return next
+          })
+        }
       }
       if (action === 'save') view('Selected')
       if (action === 'save')
@@ -5791,7 +6258,13 @@ function StaffDesk({ family }: { family: Assignment[] }) {
           `Could not confirm the ${tool.name} destination. Reload Review to check it.`,
         )
     } finally {
-      if (action === 'send')
+      if (action === 'send') {
+        const failed = interrupted ? chosen[count + held] : undefined
+        if (failed) holdUnknown((old) => [...old, ident(failed)])
+        resumeLater(chosen.slice(count + held + (failed ? 1 : 0)).map(ident))
+        choose([])
+        filterBy('Ready')
+        inspect(false)
         setLastDelivery({
           receipts,
           held,
@@ -5800,6 +6273,7 @@ function StaffDesk({ family }: { family: Assignment[] }) {
           paused,
           interrupted,
         })
+      }
       reset()
       ask(false)
       advance((prev) => (prev ? { ...prev, syncing: true } : prev))
@@ -5852,7 +6326,7 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                   Check the project, environment and imported target for every
                   pass. Nothing has been sent.
                 </p>
-                <a href="#settings">Check reporting settings</a>
+                <a href="#settings/connections">Check reporting settings</a>
               </>
             )}
       </section>
@@ -5928,6 +6402,17 @@ function StaffDesk({ family }: { family: Assignment[] }) {
         <div className="deliveryProgress">
           <div role="status">
             <strong>{batchLabel}</strong> · {batchDetail} Keep this tab open.
+            {progress.total > 50 && !progress.syncing && (
+              <small>
+                {' '}
+                Group{' '}
+                {Math.min(
+                  Math.ceil(progress.total / 50),
+                  1 + Math.floor(progress.done / 50),
+                )}{' '}
+                of {Math.ceil(progress.total / 50)}
+              </small>
+            )}
           </div>
           <progress
             aria-label={
@@ -5993,7 +6478,7 @@ function StaffDesk({ family }: { family: Assignment[] }) {
             Check the project’s connected environment and the target of each
             pass. No reports sent.
           </p>
-          <a href="#settings">Check reporting settings</a>
+          <a href="#settings/connections">Check reporting settings</a>
         </div>
       )}
       {site && (
@@ -6079,6 +6564,33 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                       </p>
                     </div>
                   )}
+                  {unresolved
+                    .filter(
+                      (key) =>
+                        key !==
+                        (lastDelivery?.failed && ident(lastDelivery.failed)),
+                    )
+                    .map((key) => {
+                      const row = items.find((i) => ident(i) === key)
+                      if (!row || row.reference) return null
+                      return (
+                        <div className="notice" key={key}>
+                          <strong>
+                            Delivery uncertain · {row.draft.title}
+                          </strong>
+                          <p>
+                            Excluded from new batches until delivery is
+                            verified.
+                          </p>
+                          <button
+                            disabled={busy}
+                            onClick={() => checkInterrupted(row)}
+                          >
+                            Check receipt
+                          </button>
+                        </div>
+                      )
+                    })}
                   {lastDelivery && (
                     <section
                       className="batchReceipt"
@@ -6108,6 +6620,20 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                             : 'unsent'}
                         </span>
                       </div>
+                      {resumable.length > 0 && (
+                        <button onClick={() => openPrepared(resumable)}>
+                          Review remaining {resumable.length} unsent reports
+                        </button>
+                      )}
+                      {lastDelivery.failed && (
+                        <button
+                          className="light"
+                          disabled={busy}
+                          onClick={() => checkInterrupted(lastDelivery.failed!)}
+                        >
+                          Check interrupted receipt
+                        </button>
+                      )}
                       {lastDelivery.failed && (
                         <div>
                           <p>
@@ -6220,6 +6746,10 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                             aria-pressed={currentQueue === k}
                             disabled={busy}
                             onClick={() => {
+                              if (selected.length)
+                                explainSelection(
+                                  'Changing groups cleared your selection.',
+                                )
                               choose([])
                               reset()
                               clearGroups()
@@ -6409,7 +6939,7 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                       <select
                         value={order}
                         onChange={(e) => {
-                          groupChange()
+                          inspect(false)
                           setOrder(e.target.value)
                           focusOn('')
                         }}
@@ -6427,7 +6957,8 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                         disabled={busy}
                         value={batchSize}
                         onChange={(e) => {
-                          groupChange()
+                          inspect(false)
+                          focusOn('')
                           setBatchSize(Number(e.target.value))
                         }}
                       >
@@ -6502,7 +7033,7 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                           className="light"
                           disabled={!startIndex}
                           onClick={() => {
-                            groupChange()
+                            inspect(false)
                             focusOn(ident(visible[startIndex - batchSize]))
                           }}
                         >
@@ -6519,7 +7050,7 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                           className="light"
                           disabled={startIndex + batchSize >= visible.length}
                           onClick={() => {
-                            groupChange()
+                            inspect(false)
                             focusOn(ident(visible[startIndex + batchSize]))
                           }}
                         >
@@ -6550,9 +7081,35 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                         ({pageBatch.length})
                       </label>
                     )}
+                    {selectionNotice && (
+                      <small role="status">{selectionNotice}</small>
+                    )}
+                    {pageBatch.length > 0 &&
+                      pageBatch.every((i) => selection.has(ident(i))) &&
+                      allEligible.length > selected.length && (
+                        <button
+                          className="light"
+                          onClick={() => {
+                            choose(allEligible.map(ident))
+                            reset()
+                            confirmBulk('')
+                            explainSelection('')
+                            say('')
+                          }}
+                        >
+                          Select all {allEligible.length} matching{' '}
+                          {extraQueue ? 'findings' : 'reports'}
+                        </button>
+                      )}
+                    {selected.length > 0 && (
+                      <strong role="status">
+                        {selected.length} selected across{' '}
+                        {Math.ceil(visible.length / batchSize)}{' '}
+                        {visible.length <= batchSize ? 'page' : 'pages'}
+                      </strong>
+                    )}
                     {!!picked.length && (
                       <>
-                        <strong>{picked.length} selected</strong>
                         {decisions.map(([action, label]) => (
                           <button
                             key={action}
@@ -6593,6 +7150,8 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                         className="light"
                         onClick={() => {
                           choose([])
+                          explainSelection('')
+                          say('')
                           reset()
                         }}
                       >
@@ -6600,6 +7159,7 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                       </button>
                     )}
                     {!!chosen.length &&
+                      chosen.length <= 100 &&
                       !chosen.some((i) => edits[ident(i)] || i.combined) && (
                         <button
                           className="light"
@@ -6610,10 +7170,54 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                         >
                           Combine or dismiss
                         </button>
-                      )}{' '}
+                      )}
+                    {chosen.length > 0 && (
+                      <>
+                        <label>
+                          Change severity
+                          <select
+                            value={editSeverity}
+                            onChange={(e) => setEditSeverity(e.target.value)}
+                          >
+                            <option value="">Choose severity</option>
+                            {severityRank.map((s) => (
+                              <option key={s}>{s}</option>
+                            ))}
+                          </select>
+                        </label>
+                        {editSeverity && (
+                          <button
+                            className="light"
+                            onClick={() => {
+                              const next = { ...edits }
+                              for (const i of chosen) {
+                                const old = current(i)
+                                next[ident(i)] = {
+                                  ...old,
+                                  draft: {
+                                    ...old.draft,
+                                    severity: editSeverity,
+                                  },
+                                }
+                              }
+                              edit(next)
+                              setEditSeverity('')
+                              selectGroup(chosen)
+                              say(
+                                'Severity changed in ' +
+                                  chosen.length +
+                                  ' drafts. Prepare previews to save. No reports sent.',
+                              )
+                            }}
+                          >
+                            Apply {editSeverity} to {chosen.length} drafts
+                          </button>
+                        )}
+                      </>
+                    )}
                     {!!target.length && (
                       <button
-                        disabled={busy || target.length > 100}
+                        disabled={busy}
                         onClick={() => {
                           selectGroup(target)
                           if (drafts.length) void perform('save', drafts)
@@ -6677,9 +7281,9 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                         ? ''
                         : 'Select findings for batch actions or open a row for details.'
                       : chosen.length
-                        ? chosen.length + ' selected. '
+                        ? ''
                         : pageBatch.length
-                          ? 'All eligible rows on this page are included by default. Check rows to use a smaller batch. '
+                          ? 'Select a page or individual findings. Nothing is selected yet. '
                           : ''}
                     {pageBatch.length < onScreen.length &&
                       pageBatch.length > 0 && (
@@ -6693,7 +7297,9 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                       : currentQueue === 'Filed'
                         ? `Every report here has a ${tool.name} receipt.`
                         : !target.length
-                          ? 'Open a finding for details and available actions.'
+                          ? pageBatch.length
+                            ? ''
+                            : 'Open a finding to see what needs attention.'
                           : ''}
                   </small>
                   <div className="deskActions">
@@ -6863,14 +7469,7 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                   </details>
                 </>
               )}
-              {progress ? (
-                <div className="deskTask">
-                  <strong>{batchLabel}</strong>
-                  <span>{batchDetail}</span>
-                </div>
-              ) : (
-                msg && <p role="status">{msg}</p>
-              )}
+              {!progress && msg && <p role="status">{msg}</p>}
               {!progress && batchMode && (
                 <div
                   className="deskTask"
@@ -6903,8 +7502,9 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                     )}
                   </div>
                   <strong aria-live="polite">
-                    {chosen.length} selected · {chosen.length - pending.length}{' '}
-                    previews prepared
+                    {tool.name} · {site?.origin}
+                    {site?.prefix} ·{chosen.length} selected ·{' '}
+                    {chosen.length - pending.length} previews prepared
                     {!!translations.length && (
                       <> · {translations.length} translation-related</>
                     )}
@@ -6938,91 +7538,6 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                     ) : null
                   ) : (
                     <>
-                      {!tools && (
-                        <details className="previewSheet" open>
-                          <summary>Preview all {chosen.length} reports</summary>
-                          {!!repeatedInBatch.length && (
-                            <p>
-                              {repeatedInBatch.length} share a title with
-                              another finding. Compare the language, page and
-                              evidence. Removing a preview leaves it in Ready.
-                            </p>
-                          )}
-                          <ol
-                            tabIndex={0}
-                            aria-label={`${tool.name} report previews`}
-                          >
-                            {chosen.map((i) => (
-                              <li key={ident(i)}>
-                                <strong>{i.draft.title}</strong>
-                                <small>
-                                  {lang(i)} · {i.route}
-                                </small>
-                                {duplicate(i) && (
-                                  <details>
-                                    <summary>Compare matching titles</summary>
-                                    {items
-                                      .filter(
-                                        (other) =>
-                                          other.decision !== 'dismissed' &&
-                                          ident(other) !== ident(i) &&
-                                          normalizedTitle(other) ===
-                                            normalizedTitle(i),
-                                      )
-                                      .map((other) => (
-                                        <p key={ident(other)}>
-                                          <strong>
-                                            {selection.has(ident(other))
-                                              ? 'In this batch'
-                                              : status(other)}
-                                            {other.reference &&
-                                              ' #' + other.reference}
-                                          </strong>{' '}
-                                          {lang(other)} · {other.route} ·{' '}
-                                          {other.draft.observed}
-                                        </p>
-                                      ))}
-                                  </details>
-                                )}
-                                {!!i.distinct?.length && (
-                                  <small>
-                                    Reviewed as distinct from{' '}
-                                    {i.distinct
-                                      .map((m) => '#' + m.reference)
-                                      .join(', ')}
-                                  </small>
-                                )}
-                                <p>{i.plan.text}</p>
-                                <button
-                                  className="light"
-                                  onClick={() => {
-                                    reset()
-                                    inspectRow(i)
-                                  }}
-                                >
-                                  Edit report
-                                </button>{' '}
-                                <button
-                                  className="light"
-                                  disabled={busy}
-                                  onClick={() => {
-                                    if (chosen.length === 1) return leaveBatch()
-                                    choose(
-                                      chosen
-                                        .filter((r) => ident(r) !== ident(i))
-                                        .map(ident),
-                                    )
-                                    reset()
-                                    confirmBulk('')
-                                  }}
-                                >
-                                  Remove from batch
-                                </button>
-                              </li>
-                            ))}
-                          </ol>
-                        </details>
-                      )}
                       {!tools && (
                         <>
                           {' '}
@@ -7059,9 +7574,11 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                             I verified the paths, evidence, duplicates and
                             privacy of all {chosen.length} selected previews.
                           </label>
-                          {chosen.length > 100 && (
-                            <p role="alert">
-                              Choose up to 100 previews per submission.
+                          {chosen.length > 50 && (
+                            <p>
+                              One confirmation covers{' '}
+                              {Math.ceil(chosen.length / 50)} groups. Delivery
+                              stops on a rate limit or an uncertain response.
                             </p>
                           )}
                           {confirm && approvedToSend ? (
@@ -7089,24 +7606,6 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                                     ? family.find((a) => a.id === pass)?.title
                                     : 'All passes'}
                                 </span>
-                                <details>
-                                  <summary>Check selected titles</summary>
-                                  <ol>
-                                    {chosen.map((i) => (
-                                      <li key={ident(i)}>
-                                        {lang(i)} · {i.route} · {i.draft.title}
-                                        <details>
-                                          <summary>Final text</summary>
-                                          <pre
-                                            style={{ whiteSpace: 'pre-wrap' }}
-                                          >
-                                            {i.plan.text}
-                                          </pre>
-                                        </details>
-                                      </li>
-                                    ))}
-                                  </ol>
-                                </details>
                               </div>
                               <button onClick={() => perform('send')}>
                                 Confirm sending {chosen.length} to {tool.name}
@@ -7128,6 +7627,124 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                           )}
                         </>
                       )}{' '}
+                      {!tools && (
+                        <details className="previewSheet" open>
+                          <summary>Preview all {chosen.length} reports</summary>
+                          {!!repeatedInBatch.length && (
+                            <p>
+                              {repeatedInBatch.length} share a title with
+                              another finding. Compare the language, page and
+                              evidence. Removing a preview leaves it in Ready.
+                            </p>
+                          )}
+                          {chosen.length > 50 && (
+                            <div className="previewPages">
+                              <button
+                                className="light"
+                                disabled={!previewOffset}
+                                onClick={() =>
+                                  turnPreview(previewOffset / 50 - 1)
+                                }
+                              >
+                                Previous previews
+                              </button>
+                              <span role="status">
+                                {previewOffset + 1}–
+                                {Math.min(chosen.length, previewOffset + 50)} of{' '}
+                                {chosen.length}
+                              </span>
+                              <button
+                                className="light"
+                                disabled={previewOffset + 50 >= chosen.length}
+                                onClick={() =>
+                                  turnPreview(previewOffset / 50 + 1)
+                                }
+                              >
+                                Next previews
+                              </button>
+                            </div>
+                          )}
+                          <ol
+                            start={previewOffset + 1}
+                            tabIndex={0}
+                            aria-label={`${tool.name} report previews`}
+                          >
+                            {chosen
+                              .slice(previewOffset, previewOffset + 50)
+                              .map((i) => (
+                                <li key={ident(i)}>
+                                  <strong>{i.draft.title}</strong>
+                                  <small>
+                                    {lang(i)} · {i.route}
+                                  </small>
+                                  {duplicate(i) && (
+                                    <details>
+                                      <summary>Compare matching titles</summary>
+                                      {items
+                                        .filter(
+                                          (other) =>
+                                            other.decision !== 'dismissed' &&
+                                            ident(other) !== ident(i) &&
+                                            normalizedTitle(other) ===
+                                              normalizedTitle(i),
+                                        )
+                                        .map((other) => (
+                                          <p key={ident(other)}>
+                                            <strong>
+                                              {selection.has(ident(other))
+                                                ? 'In this batch'
+                                                : status(other)}
+                                              {other.reference &&
+                                                ' #' + other.reference}
+                                            </strong>{' '}
+                                            {lang(other)} · {other.route} ·{' '}
+                                            {other.draft.observed}
+                                          </p>
+                                        ))}
+                                    </details>
+                                  )}
+                                  {!!i.distinct?.length && (
+                                    <small>
+                                      Reviewed as distinct from{' '}
+                                      {i.distinct
+                                        .map((m) => '#' + m.reference)
+                                        .join(', ')}
+                                    </small>
+                                  )}
+                                  <p>{i.plan.text}</p>
+                                  <button
+                                    className="light"
+                                    onClick={() => {
+                                      reset()
+                                      inspectRow(i)
+                                    }}
+                                  >
+                                    Edit report
+                                  </button>{' '}
+                                  <button
+                                    className="light"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      if (chosen.length === 1) {
+                                        choose([])
+                                        return leaveBatch()
+                                      }
+                                      choose(
+                                        chosen
+                                          .filter((r) => ident(r) !== ident(i))
+                                          .map(ident),
+                                      )
+                                      reset()
+                                      confirmBulk('')
+                                    }}
+                                  >
+                                    Remove from batch
+                                  </button>
+                                </li>
+                              ))}
+                          </ol>
+                        </details>
+                      )}
                     </>
                   )}
                   {!confirm &&
@@ -7532,22 +8149,39 @@ function StaffDesk({ family }: { family: Assignment[] }) {
                                       )
                                       return (
                                         <div
-                                          className="heldMatch"
+                                          className="heldMatch comparePair"
                                           key={m.reference}
                                         >
-                                          <strong>
-                                            {tool.name} #{m.reference} ·{' '}
-                                            {m.exact
-                                              ? 'Exact match'
-                                              : 'Possible match'}
-                                          </strong>
-                                          <p>
-                                            {known?.draft.title ??
-                                              `Open the report in ${tool.name} to compare.`}
-                                          </p>
-                                          {known && (
-                                            <p>{known.draft.observed}</p>
-                                          )}
+                                          <div>
+                                            <strong>
+                                              This finding · {lang(i)}
+                                            </strong>
+                                            <p>{i.draft.title}</p>
+                                            <p>{i.route}</p>
+                                            <p>{i.draft.observed}</p>
+                                            <small>{i.draft.steps}</small>
+                                          </div>
+                                          <div>
+                                            <strong>
+                                              {tool.name} #{m.reference} ·{' '}
+                                              {m.exact
+                                                ? 'Exact match'
+                                                : 'Possible match'}
+                                            </strong>
+                                            <p>
+                                              {known?.draft.title ??
+                                                `Open the report in ${tool.name} to compare.`}
+                                            </p>
+                                            {known && (
+                                              <p>{known.draft.observed}</p>
+                                            )}
+                                            {known && (
+                                              <small>
+                                                {lang(known)} · {known.route} ·{' '}
+                                                {known.draft.steps}
+                                              </small>
+                                            )}
+                                          </div>
                                         </div>
                                       )
                                     })}
@@ -8433,7 +9067,7 @@ function AssignmentResults({
             ? 'This proof was prepared for a connection that is turned off or has changed.'
             : `This proof was prepared for ${destinations.join(', ')}. The project preference is now ${preference}.`}{' '}
           Existing receipts stay with their original destination.{' '}
-          <a href="#settings">Review access in Settings</a>
+          <a href="#settings/connections">Review access in Settings</a>
         </div>
       )}
       {writable &&
@@ -9128,7 +9762,11 @@ function Compare({ done }: { done: (id: string) => void }) {
   )
 }
 type CoverageBucket =
-  'pending' | 'reviewed' | 'leased' | 'blocked' | 'sampled-out'
+  | 'pending'
+  | 'reviewed'
+  | 'leased'
+  | 'blocked'
+  | 'sampled-out'
 type Allowance = {
   loads: number
   limit: number | null
@@ -9500,6 +10138,52 @@ function PublicationProgress({ groups }: { groups?: Assignment[] }) {
   )
 }
 
+function TaskFollowUp({
+  groups,
+  project,
+}: {
+  groups: Assignment[]
+  project: string
+}) {
+  const [choice, choose] = useState('')
+  const list = groups
+    .filter(
+      (g) =>
+        ['finished', 'limited'].includes(g.phase) &&
+        ['local', 'swarm'].includes(g.plan?.destination ?? '') &&
+        g.members.some((m) => m.findings),
+    )
+    .sort((a, b) => b.updated - a.updated)
+  const group = list.find((g) => g.id === choice) || list[0]
+  if (!group)
+    return (
+      <p>
+        No completed proofs with findings yet.{' '}
+        <a href="#campaigns">View proofs</a>
+      </p>
+    )
+  const family = liveFamily(group, groups)
+  return (
+    <>
+      <label>
+        Proof
+        <select value={group.id} onChange={(e) => choose(e.target.value)}>
+          {list.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.title} · {date(g.updated * 1000)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <SwarmReview
+        follow
+        key={project + family.map((g) => g.id).join()}
+        project={project}
+        family={family}
+      />
+    </>
+  )
+}
 function Monitor({ name, c }: { name: string; c?: Catalog }) {
   const [groups, group] = useState<Assignment[]>()
   const [data, set] = useState<Investigation[]>(),
@@ -9575,7 +10259,10 @@ function Monitor({ name, c }: { name: string; c?: Catalog }) {
       ) : page === '#verification' ? (
         <>
           <h1>Follow-up</h1>
-          {c?.connections?.includes(name) ? (
+          {c?.swarmProjects?.includes(name) &&
+          owner(c, name)?.destination === 'swarm' ? (
+            <TaskFollowUp groups={groups || []} project={name} />
+          ) : c?.connections?.includes(name) ? (
             <Verification
               open={(id) => {
                 pick(id)
@@ -9584,8 +10271,8 @@ function Monitor({ name, c }: { name: string; c?: Catalog }) {
             />
           ) : (
             <p>
-              Check ticket status in <a href="#results">Review</a> for projects
-              connected to {tasks.name}.
+              No reporting connection for this proof.{' '}
+              <a href="#settings/connections">Review connections</a>
             </p>
           )}
         </>
@@ -9643,16 +10330,31 @@ function Monitor({ name, c }: { name: string; c?: Catalog }) {
   )
 }
 function Studio() {
+  const pendingDefaults = useRef<RunDefaults | undefined>(undefined)
   const [monitor, watchProject] = useState('')
   const restoredMonitor = useRef(false)
   const current = () =>
     location.hash === '#runs'
       ? 'Runs'
-      : views.find((v) => location.hash === route(v)) || 'Dashboard'
+      : [
+            '#settings/connections',
+            '#settings/workspace',
+            '#settings/defaults',
+            '#settings/rules',
+            '#settings/schedule',
+            '#settings/application',
+          ].includes(location.hash)
+        ? 'Settings'
+        : views.find((v) => location.hash === route(v)) || 'Dashboard'
+  const [settingsHash, setSettingsHash] = useState(location.hash)
   const [view, navigate] = useState(current),
     [rawHome, set] = useState<Home>(),
     [events, update] = useState<EventRow[]>([]),
     [selected, pick] = useState('')
+  const updates = useUpdates(
+    !!rawHome?.managedUpdates && !rawHome.sandbox && !remote,
+    () => api('/integrations', { action: 'check-stable-release' }),
+  )
   const [releasing, release] = useState(false)
   const [warning, warn] = useState(''),
     [connected, online] = useState(false),
@@ -9717,7 +10419,12 @@ function Studio() {
     window.scrollTo(0, 0)
   }, [view])
   useEffect(() => {
-    const nav = () => navigate(current())
+    const nav = () => {
+      const next = current()
+      if (next === 'Settings') setSettingsHash(location.hash)
+      if (['Passages', 'Tools'].includes(next)) watchProject('')
+      navigate(next)
+    }
     window.addEventListener('hashchange', nav)
     let stream: EventSource
     let retry: number | undefined
@@ -9890,7 +10597,7 @@ function Studio() {
   const cmd = home.installed
     ? 'proofparlour --project ' + home.project
     : 'target/release/proofparlour' +
-      (home.named ? ' --project ' + home.project : '')
+      (home.named || monitor ? ' --project ' + (monitor || home.project) : '')
   showNames(catalog, monitor || home.project)
   return (
     <CurrentCatalog.Provider
@@ -9943,29 +10650,62 @@ function Studio() {
             </label>
           ) : (
             <small>
-              {remote ? 'Workspace' : 'Local'} &middot; {home.project}
+              {home.sandbox
+                ? 'Temporary sample workspace'
+                : display(catalog, home.project)}
             </small>
           )}
           <div className="utilities" role="navigation" aria-label="Studio">
-            {!monitor &&
-              ['Passages', 'Tools', 'Agents', 'Help', 'Settings'].map(
-                (name) => (
-                  <a
-                    key={name}
-                    href={route(name)}
-                    aria-current={view === name ? 'page' : undefined}
-                  >
-                    {pageTitle(name)}
-                  </a>
-                ),
-              )}
-            {monitor && catalog && (
+            {(!monitor || catalog) && (
               <>
-                {['Agents', 'Help', 'Settings'].map((n) => (
-                  <a key={n} href={route(n)} onClick={() => watchProject('')}>
-                    {pageTitle(n)}
-                  </a>
-                ))}
+                <a
+                  href={
+                    updates.available ? '#settings/application' : '#settings'
+                  }
+                  aria-current={view === 'Settings' ? 'page' : undefined}
+                >
+                  Settings{updates.available ? ' · Update available' : ''}
+                </a>
+                <details
+                  className="moreNav"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.currentTarget.open = false
+                      e.currentTarget.querySelector('summary')?.focus()
+                    }
+                  }}
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget))
+                      e.currentTarget.open = false
+                  }}
+                >
+                  <summary>More</summary>
+                  <div
+                    onClick={(e) => {
+                      e.currentTarget.closest('details')!.open = false
+                    }}
+                  >
+                    {(monitor
+                      ? ['Agents', 'Help']
+                      : ['Passages', 'Tools', 'Agents', 'Help']
+                    ).map((n) => (
+                      <a
+                        key={n}
+                        href={route(n)}
+                        aria-current={view === n ? 'page' : undefined}
+                        onClick={() => {
+                          if (n === 'Passages' || n === 'Tools')
+                            watchProject('')
+                        }}
+                      >
+                        {pageTitle(n)}
+                      </a>
+                    ))}
+                    <a href="/classic#tools" target="_blank" rel="noopener">
+                      Advanced workspace ↗
+                    </a>
+                  </div>
+                </details>
               </>
             )}
             {remote && (
@@ -9985,7 +10725,8 @@ function Studio() {
           <button onClick={() => location.reload()}>Reload Studio</button>
         </p>
       )}
-      {monitor ? (
+      {monitor &&
+      ['Dashboard', 'Results', 'Runs', 'Verification'].includes(view) ? (
         <Monitor key={monitor + catalog?.version} c={catalog} name={monitor} />
       ) : (
         <main>
@@ -9995,7 +10736,7 @@ function Studio() {
               Connecting to live updates. Last known status may be out of date.
             </p>
           )}
-          {active && (
+          {active && view !== 'Runs' && (
             <aside aria-live="polite">
               <b id="activityDetail">
                 Running now · {labels[active.kind]} · {short(active.id)}
@@ -10004,15 +10745,17 @@ function Studio() {
                 {Math.max(0, Math.floor(clock / 1000 - active.started))}s
                 elapsed
               </span>
-              {view !== 'Runs' && <a href="#campaigns">View run</a>}
+              <a href="#campaigns">View run</a>
             </aside>
           )}
           <h1 tabIndex={-1}>{pageTitle(view)}</h1>
           {home.sandbox ? (
-            <p role="status">
-              Disposable sandbox. Use synthetic data only. External comparisons
-              and imports are off.
-            </p>
+            view === 'Dashboard' ? null : (
+              <small>
+                Temporary sample workspace · Synthetic data only. External
+                comparisons and imports are off.
+              </small>
+            )
           ) : (
             home.installed &&
             !home.skillReady && (
@@ -10055,13 +10798,7 @@ function Studio() {
               }
             />
           )}
-          {view === 'Runs' && !home.assignments?.length && (
-            <p>
-              Proof Parlour helps reviewers and developers check websites. Start
-              a proof with your agent, then track progress and review findings
-              here.
-            </p>
-          )}
+
           {pinned && view !== 'Results' && (
             <p>
               <a href="#results">Return to your open review</a> to finish or
@@ -10096,7 +10833,7 @@ function Studio() {
               {home.schedule && (
                 <p className="panel">
                   Sample scheduled for {date(home.schedule.due * 1000)}.{' '}
-                  <a href="#settings">Manage schedule</a>
+                  <a href="#settings/schedule">Manage schedule</a>
                 </p>
               )}
               {home.reviewOpen && !pinned && (
@@ -10126,150 +10863,187 @@ function Studio() {
                   refresh={refresh}
                 />
               )}
-              <section
-                id="monitor"
-                data-phase={active ? 'busy' : latest ? 'saved' : 'idle'}
-              >
-                <div>
-                  <small>
-                    {active
-                      ? short(active.id)
-                      : cancelled
-                        ? 'No report saved'
-                        : latest
-                          ? 'Last saved · ' + date(latest.started)
-                          : 'Local Studio'}
-                  </small>
-                  <h2 tabIndex={-1} id="run-state" role="status">
-                    {status}
-                  </h2>
-                  {!cancelled && !active && agent && (
-                    <p>
-                      AI excerpts · {agent.total - agent.waiting} of{' '}
-                      {agent.total} resolved · {agent.candidates || 0} need
-                      verification
-                    </p>
-                  )}
-                  <p>
-                    {active
-                      ? progress
-                        ? caption(progress)
-                        : 'Waiting for the first page observation…'
-                      : cancelled
-                        ? 'Previous reports are available under Recent runs.'
-                        : latest
-                          ? human(latest) +
-                            ' · ' +
-                            latest.total +
-                            ' findings · ' +
-                            waiting +
-                            ' waiting for review'
-                          : 'Start from your coding agent or try a sample with deliberate mistakes.'}
-                  </p>
-                  {!quiet && !cancelled && (
-                    <p className="percy">
+              {(active ||
+                starting ||
+                latest ||
+                cancelled ||
+                !home.assignments?.length ||
+                home.sandbox) && (
+                <section
+                  id="monitor"
+                  data-phase={active ? 'busy' : latest ? 'saved' : 'idle'}
+                >
+                  <div>
+                    <small>
                       {active
-                        ? '“One page at a time. I’ll mark each clue as it arrives.”'
-                        : waiting
-                          ? '“I’ve marked a few clues. The final word is yours.”'
-                          : '“I’m Percy. Let’s give the small print a second look.”'}
-                    </p>
-                  )}
-                  <div className="line">
-                    {active ? (
-                      <button
-                        className="light"
-                        onClick={async () => {
-                          if (
-                            confirm(
-                              'Stop this run without saving a partial report?',
-                            )
-                          )
-                            try {
-                              stopping.current = true
-                              warn('')
-                              await api('/cancel', { id: active.id })
-                            } catch {
-                              warn('The run is no longer active.')
-                            }
-                        }}
-                      >
-                        Stop run
-                      </button>
-                    ) : (
-                      <>
-                        {latest && !cancelled && (
-                          <button onClick={() => go(latest.run_id)}>
-                            View findings
-                          </button>
-                        )}
-                        {home.history.find(
-                          (r) =>
-                            r.campaign === 'publication-smoke' && r.waiting > 0,
-                        ) && (
-                          <p>
-                            Running the sample again replaces undecided sample
-                            findings. Completed decisions stay in history.
-                          </p>
-                        )}
-                        <button
-                          disabled={starting || !!pinned || home.reviewOpen}
-                          className={latest ? 'light' : ''}
-                          onClick={sample}
-                        >
-                          Run sample
-                        </button>
-                      </>
+                        ? labels[active.kind] +
+                          ' · ' +
+                          elapsed(Math.max(0, clock / 1000 - active.started)) +
+                          ' elapsed'
+                        : cancelled
+                          ? 'No report saved'
+                          : latest
+                            ? 'Last saved · ' + date(latest.started)
+                            : 'Local Studio'}
+                    </small>
+                    <h2 tabIndex={-1} id="run-state" role="status">
+                      {status}
+                    </h2>
+                    {!cancelled && !active && agent && (
+                      <p>
+                        AI excerpts · {agent.total - agent.waiting} of{' '}
+                        {agent.total} resolved · {agent.candidates || 0} need
+                        verification
+                      </p>
                     )}
-                  </div>
-                </div>
-                {!quiet && (
-                  <Owl mood={active ? 'focused' : latest ? 'aha' : 'curious'} />
-                )}
-              </section>
-              <div className="columns">
-                <section className="panel">
-                  <h2>Recent runs</h2>
-                  {!latest && <p>Your completed reports appear here.</p>}
-                  {home.history.slice(0, 6).map((r) => (
-                    <button
-                      className="row"
-                      key={r.run_id}
-                      onClick={() => go(r.run_id)}
-                    >
-                      <span>
-                        {human(r)}
-                        <small>
-                          {date(r.started)} · {short(r.run_id)}
-                        </small>
-                      </span>
-                      <span className="tag">
-                        {r.replaced > 0
-                          ? 'Replaced · ' + r.replaced + ' not reviewed'
-                          : r.waiting + ' waiting'}
-                      </span>
-                    </button>
-                  ))}
-                </section>
-                <section className="panel">
-                  <h2>Run activity</h2>
-                  {!activity.length && (
                     <p>
-                      Live observations appear as the worker checks pages and
-                      viewports.
+                      {active
+                        ? progress
+                          ? caption(progress)
+                          : 'Waiting for the first page observation…'
+                        : cancelled
+                          ? 'Previous reports are available under Earlier runs.'
+                          : latest
+                            ? human(latest) +
+                              ' · ' +
+                              latest.total +
+                              ' findings · ' +
+                              waiting +
+                              ' waiting for review'
+                            : 'Start from your coding agent or try a sample with deliberate mistakes.'}
                     </p>
+                    {active && (
+                      <p>
+                        <b>
+                          {polling
+                            ? 'Connected to Studio'
+                            : 'Reconnecting to Studio'}
+                        </b>{' '}
+                        ·{' '}
+                        {activity[0]
+                          ? 'Last recorded event ' +
+                            elapsed(
+                              Math.max(0, clock / 1000 - activity[0].at),
+                            ) +
+                            ' ago'
+                          : 'Waiting for first event'}
+                      </p>
+                    )}
+                    {!quiet && !cancelled && !active && (
+                      <p className="percy">
+                        {active
+                          ? '“One page at a time. I’ll mark each clue as it arrives.”'
+                          : waiting
+                            ? '“I’ve marked a few clues. The final word is yours.”'
+                            : '“I’m Percy. Let’s give the small print a second look.”'}
+                      </p>
+                    )}
+                    <div className="line">
+                      {active ? (
+                        <details>
+                          <summary>Run options</summary>
+                          <button
+                            className="light"
+                            onClick={async () => {
+                              if (
+                                confirm(
+                                  'Stop this run without saving a partial report?',
+                                )
+                              )
+                                try {
+                                  stopping.current = true
+                                  warn('')
+                                  await api('/cancel', { id: active.id })
+                                } catch {
+                                  warn('The run is no longer active.')
+                                }
+                            }}
+                          >
+                            Stop run
+                          </button>
+                        </details>
+                      ) : (
+                        <>
+                          {latest && !cancelled && (
+                            <button onClick={() => go(latest.run_id)}>
+                              {waiting ? 'Review findings' : 'View findings'}
+                            </button>
+                          )}
+                          {home.history.find(
+                            (r) =>
+                              r.campaign === 'publication-smoke' &&
+                              r.waiting > 0,
+                          ) && (
+                            <p>
+                              Running the sample again replaces undecided sample
+                              findings. Completed decisions stay in history.
+                            </p>
+                          )}
+                          <button
+                            disabled={starting || !!pinned || home.reviewOpen}
+                            className={latest ? 'light' : ''}
+                            onClick={sample}
+                          >
+                            Run sample
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  {!quiet && (
+                    <Owl
+                      mood={active ? 'focused' : latest ? 'aha' : 'curious'}
+                    />
                   )}
-                  <ol tabIndex={0} aria-label="Run activity">
-                    {activity.map((e) => (
-                      <li key={e.seq}>
-                        <time>
-                          {new Date(e.at * 1000).toLocaleTimeString()}
-                        </time>
-                        {caption(e)}
-                      </li>
-                    ))}
-                  </ol>
                 </section>
+              )}
+              <div className="columns">
+                {home.history.some(
+                  (r) => active || cancelled || r.run_id !== latest?.run_id,
+                ) && (
+                  <section className="panel">
+                    <h2>Earlier runs</h2>
+                    {home.history
+                      .filter(
+                        (r) =>
+                          active || cancelled || r.run_id !== latest?.run_id,
+                      )
+                      .map((r) => (
+                        <button
+                          className="row"
+                          key={r.run_id}
+                          onClick={() => go(r.run_id)}
+                        >
+                          <span>
+                            {human(r)}
+                            <small>
+                              {date(r.started)} · {short(r.run_id)}
+                            </small>
+                          </span>
+                          <span className="tag">
+                            {r.replaced > 0
+                              ? 'Replaced · ' + r.replaced + ' not reviewed'
+                              : r.waiting + ' waiting'}
+                          </span>
+                        </button>
+                      ))}
+                  </section>
+                )}
+                {(active || activity.length > 0) && (
+                  <section className="panel">
+                    <h2>Run activity</h2>
+                    <ol tabIndex={0} aria-label="Run activity">
+                      {activity.map((e) => (
+                        <li key={e.seq}>
+                          <time>
+                            {new Date(e.at * 1000).toLocaleTimeString()}
+                          </time>
+                          {caption(e)}
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                )}
               </div>
               {!home.sandbox && (
                 <section className="panel">
@@ -10301,6 +11075,12 @@ function Studio() {
                 Follow-up is not available in this sandbox. It tracks findings
                 you have sent to another service.
               </p>
+            ) : catalog?.swarmProjects?.includes(home.project) &&
+              owner(catalog, home.project)?.destination === 'swarm' ? (
+              <TaskFollowUp
+                groups={home.assignments || []}
+                project={home.project}
+              />
             ) : (
               <Verification
                 open={(id, key) => {
@@ -10379,8 +11159,13 @@ function Studio() {
                   validate example API responses. These tools stay separate from
                   your proofs and runs.
                 </p>
-                <a className="button" href="/classic#tools">
-                  Open checking tools
+                <a
+                  className="button"
+                  href="/classic#tools"
+                  target="_blank"
+                  rel="noopener"
+                >
+                  Open advanced checking tools in a new tab
                 </a>
               </section>
             </>
@@ -10389,8 +11174,71 @@ function Studio() {
             {catalogError && (
               <p role="alert">Project directory unavailable. Retrying…</p>
             )}
-            {catalog && rawHome && view === 'Settings' && (
+            {rawHome?.sandbox && view === 'Settings' && (
+              <>
+                <section className="panel">
+                  <h2>Sample workspace</h2>
+                  <p>
+                    Project connections and software updates are available in
+                    your installed workspace. Changes to sample run defaults
+                    stay here.
+                  </p>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={quiet}
+                      onChange={(e) => {
+                        mute(e.target.checked)
+                        localStorage.setItem(
+                          'proof-quiet',
+                          e.target.checked ? 'on' : 'off',
+                        )
+                      }}
+                    />{' '}
+                    Quiet mode · Hide Percy’s portrait and remarks
+                  </label>
+                </section>
+                <Settings pending={pendingDefaults} />
+              </>
+            )}
+            {catalog && rawHome && !rawHome.sandbox && view === 'Settings' && (
               <Directory
+                key={settingsHash}
+                activeProject={monitor || rawHome.project}
+                panels={{
+                  Application: (
+                    <section className="panel">
+                      <h2>Appearance</h2>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={quiet}
+                          onChange={(e) => {
+                            mute(e.target.checked)
+                            localStorage.setItem(
+                              'proof-quiet',
+                              e.target.checked ? 'on' : 'off',
+                            )
+                          }}
+                        />{' '}
+                        Quiet mode · Hide Percy’s portrait and remarks
+                      </label>
+
+                      <h3>Access and browser capture</h3>
+                      <a href="/classic#settings">
+                        Signed-in access and Capture for Chrome
+                      </a>
+                      {updates.panel}
+                    </section>
+                  ),
+                  'Run defaults': <Settings pending={pendingDefaults} />,
+                  Rules: (
+                    <a className="button" href="/classic#settings">
+                      Edit run settings and YAML rules
+                    </a>
+                  ),
+                  Schedule: <Schedule home={rawHome} refresh={refresh} />,
+                }}
                 c={catalog}
                 home={rawHome}
                 installed={rawHome.installed}
@@ -10399,35 +11247,33 @@ function Studio() {
                 go={openSource}
               />
             )}
-            <section className="panel">
-              <h2>Workspace preferences</h2>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={quiet}
-                  onChange={(e) => {
-                    mute(e.target.checked)
-                    localStorage.setItem(
-                      'proof-quiet',
-                      e.target.checked ? 'on' : 'off',
-                    )
-                  }}
-                />{' '}
-                Quiet mode · Hide Percy’s portrait and remarks
-              </label>
-              <p>
-                <a href="/classic#settings">Edit run settings and rules</a>
-              </p>
-            </section>
-            <Settings />
-            <Schedule home={home} refresh={refresh} />
           </div>
-          {view === 'Agents' && home.sandbox && (
-            <p>
-              Agents cannot connect to this temporary workspace. Use your normal
-              project for agent setup. To try Proof Parlour here, open{' '}
-              <a href="#campaigns">Proofs</a> and choose Run sample.
-            </p>
+          {view === 'Agents' && (
+            <section className="panel setupFlow">
+              <h2>Plan a proof</h2>
+              {home.sandbox ? (
+                <p>
+                  Use <a href="#campaigns">Run sample</a> here. For a real site,
+                  open the Proof Parlour worker in a normal workspace and follow
+                  these steps.
+                </p>
+              ) : (
+                <p>
+                  {display(catalog, monitor || home.project)} ·{' '}
+                  {reportLabel(catalog, monitor || home.project)} ·{' '}
+                  <a href="#settings/connections">Review connections</a>
+                </p>
+              )}
+              <ol className="flowSteps">
+                <li>Choose a project, site and environment</li>
+                <li>Agree on roles, journeys and page limits</li>
+                <li>Confirm the build and where findings will go</li>
+                <li>
+                  Approve the scope and follow <a href="#campaigns">Proofs</a>
+                </li>
+              </ol>
+              <Copy text="Start a proof interview in Proof Parlour. Confirm the project, target environment, roles, build, journeys, languages, worker count, time and total page budget with me. Show the reporting destination. Wait for scope approval. Do not submit findings." />
+            </section>
           )}
           {view === 'Agents' &&
             !home.sandbox &&
@@ -10468,12 +11314,12 @@ function Studio() {
                           proofparlour: {
                             command: home.command,
                             args: [
-                              ...(home.named
-                                ? ['--project', home.project]
+                              ...(home.named || monitor
+                                ? ['--project', monitor || home.project]
                                 : []),
                               'mcp',
                             ],
-                            ...(!home.named
+                            ...(!home.named && !monitor
                               ? { env: { PROOF_DB: home.database } }
                               : {}),
                           },

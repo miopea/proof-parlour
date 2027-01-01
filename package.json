@@ -13,7 +13,7 @@
     "studio": "target/release/proofparlour studio",
     "studio:classic": "node proof.ts studio",
     "build:native": "cargo build --locked --release && npm ci --prefix web --ignore-scripts && npm run build --prefix web",
-    "test:native": "cargo test --locked --release && node native-check.mjs && node explore-check.mjs && node adapter-check.mjs && node capture-activity-check.mjs && node reporting-check.mjs && node publishing-check.mjs && node recovery-check.mjs && node catalog-check.mjs && node swarm-check.mjs && node connections-check.mjs && node marsh-check.mjs && node benchmarks/check.mjs && node sandbox-check.mjs && node install-check.mjs",
+    "test:native": "cargo test --locked --release && node native-check.mjs && node explore-check.mjs && node adapter-check.mjs && node capture-activity-check.mjs && node reporting-check.mjs && node publishing-check.mjs && node recovery-check.mjs && node catalog-check.mjs && node swarm-check.mjs && node connections-check.mjs && node marsh-check.mjs && node benchmarks/check.mjs && node sandbox-check.mjs && node install-check.mjs && node --test settings.test.mjs && node settings-check.mjs && node journey-check.mjs",
     "package:local": "npm run build:native && node package-local.mjs",
     "demo": "node proof.ts demo",
     "campaign": "node campaign.ts",

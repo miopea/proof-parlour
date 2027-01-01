@@ -158,6 +158,7 @@ try {
     await p.goto(site + '/#settings')
     await p.reload()
     await button('Manage Sample site').click()
+    await button('Connections').click()
     await panel.waitFor()
   }
   const review = async () => {

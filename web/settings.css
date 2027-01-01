@@ -1,0 +1,115 @@
+.directory [hidden] {
+  display: none !important;
+}
+.directory {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.directory .fieldsGroup,
+.directory .settingRow,
+.directory .projectGrid,
+.directory .configTools,
+.directory .configTabs {
+  display: grid;
+  gap: 0.8rem;
+  align-items: center;
+}
+.directory .configTools,
+.directory .configTabs {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 1rem 0;
+  align-items: end;
+}
+.directory .configTabs {
+  gap: 0.35rem;
+  border-bottom: 1px solid var(--edge);
+  padding-bottom: 0.6rem;
+}
+.directory .configTabs button,
+.directory .projectLink {
+  background: transparent;
+  color: var(--accent);
+  padding: 0.4rem 0.7rem;
+  border: 1px solid transparent;
+}
+.directory .configTabs button[aria-pressed='true'],
+.directory .configTabs button:hover {
+  background: var(--tint);
+  border-color: var(--edge);
+}
+.directory .projectLink {
+  text-align: left;
+  padding-left: 0;
+  text-decoration: underline;
+  text-underline-offset: 0.23rem;
+}
+.directory .configTools label,
+.directory .configTools input[type='search'] {
+  flex: 1 1 14rem;
+  max-width: 26rem;
+}
+.directory :is(input, select, textarea, button) {
+  max-width: 100%;
+  min-width: 0;
+}
+.directory .projectGrid,
+.directory .settingRow {
+  border-top: 1px solid var(--edge);
+  grid-template-columns: 1.35fr 1fr 1fr 1fr;
+  padding: 0.7rem 0;
+}
+.directory .settingRow {
+  grid-template-columns: minmax(8rem, 1fr) 3fr;
+}
+.directory .legendRow {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.directory .projectGrid > :last-child {
+  justify-self: end;
+}
+.directory .needsSetup {
+  background: var(--tint);
+  color: var(--accent);
+  padding: 0.25rem 0.55rem;
+  border-radius: 0.45rem;
+  display: inline-block;
+}
+.directory [role='status']:empty {
+  display: none;
+}
+.directory fieldset {
+  margin: 0;
+}
+.directory .fieldsGroup {
+  align-items: stretch;
+}
+@container (max-width:46rem) {
+  .directory .projectGrid {
+    grid-template-columns: 1fr auto;
+    gap: 0.25rem;
+  }
+  .directory .legendRow {
+    display: none;
+  }
+  .directory .projectGrid > .projectLink {
+    grid-column: 1/-1;
+  }
+  .directory .projectGrid > span {
+    grid-column: 1;
+    font-size: 0.9rem;
+  }
+  .directory .projectGrid > :last-child {
+    grid-column: 2;
+    grid-row: 2/4;
+    max-width: 10rem;
+  }
+  .directory .settingRow {
+    grid-template-columns: 1fr;
+  }
+  .directory .configTabs button {
+    font-size: 0.92rem;
+  }
+}

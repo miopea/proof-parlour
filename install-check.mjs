@@ -277,7 +277,9 @@ try {
     state: 'detached',
     timeout: 15000,
   })
-  await directory.getByRole('button', { name: 'Open', exact: true }).waitFor()
+  await directory
+    .getByRole('button', { name: 'Open proofs', exact: true })
+    .waitFor()
   cli('monitor-project', steps[0][2], 'off')
   await page.locator('#workspaceNav a[href="#campaigns"]').click()
   const job = spawn(binary, ['run'], { cwd: workspace, env })
@@ -285,13 +287,13 @@ try {
   job.stdout.on('data', (buf) => (output += buf))
   const done = once(job, 'exit')
   await page
-    .locator('#activityDetail')
-    .filter({ hasText: 'Running now · Sample site' })
+    .locator('#monitor[data-phase=busy]')
+    .filter({ hasText: 'Sample site' })
     .waitFor({ timeout: 10000 })
   assert.equal((await done)[0], 0)
   const { id } = JSON.parse(output)
   await page.locator('#monitor[data-phase=saved]').waitFor()
-  await page.getByRole('button', { name: 'View findings' }).click()
+  await page.getByRole('button', { name: /^(Review|View) findings$/ }).click()
   await page.getByText('Review findings', { exact: true }).waitFor()
   assert.equal(await page.locator('#history').inputValue(), id)
   assert.ok(
@@ -336,6 +338,11 @@ try {
   assert.equal(cli('brief', id).decisions.agents, 1)
   await page.reload()
   await page
+    .locator('.findingSummary')
+    .filter({ hasText: 'Waiting' })
+    .first()
+    .click()
+  await page
     .getByRole('button', { name: 'Review finding', exact: true })
     .first()
     .click()
@@ -359,7 +366,7 @@ try {
   )
   await page.getByRole('button', { name: 'Confirm', exact: true }).click()
   await page
-    .getByText('Decision saved.', { exact: true })
+    .getByText('Decision saved locally. No ticket was filed.', { exact: true })
     .waitFor({ timeout: 5000 })
   assert.equal(cli('brief', id).decisions.staff, 1)
   assert.deepEqual(await page.locator('#workspaceNav a').allTextContents(), [
@@ -382,6 +389,8 @@ try {
       'Agent setup',
       'Help',
     ]) {
+      if (['Passages', 'Tools', 'Agent setup', 'Help'].includes(name))
+        await page.locator('.moreNav summary').click()
       await page.getByRole('link', { name, exact: true }).first().click()
       await page.getByRole('heading', { name, level: 1 }).waitFor()
       assert.ok(
@@ -424,10 +433,10 @@ try {
     .fill('One\nTwo\nThree')
   await page.getByRole('button', { name: 'Compare text' }).click()
   await page.getByText(/The passages match/).waitFor({ timeout: 5000 })
-  await page.goto(address + '/#settings')
+  await page.goto(address + '/#settings/defaults')
   await page.getByLabel('Phone width in pixels').fill('400')
   await page.goto(address + '/#tools')
-  await page.goto(address + '/#settings')
+  await page.goto(address + '/#settings/defaults')
   assert.equal(
     await page.getByLabel('Phone width in pixels').inputValue(),
     '400',
@@ -600,7 +609,7 @@ try {
   assert.throws(() => tool('ai_finish', { lease: resumed.lease, ...decision }))
   assert.equal(tool('monitor').reviews[0].waiting, 0)
   assert.equal(cli('read', runId).report.coverage.reviewed, 0)
-  await page.getByRole('button', { name: 'View findings' }).click()
+  await page.getByRole('button', { name: /^(Review|View) findings$/ }).click()
   await page.getByText(decision.note).waitFor({ timeout: 10000 })
   const practice = cli('explore', 'preview', 'sample')
   const visit = cli('explore', 'start', 'sample', practice.approval).id

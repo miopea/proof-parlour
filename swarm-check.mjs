@@ -269,7 +269,7 @@ try {
   await assert.rejects(cmd('send', { ...req, approval: a.approval }))
   assert.equal(tickets.size, 2)
   await button('Refresh receipts').click()
-  await button('Select all eligible (0)').waitFor()
+  await button('Select all eligible (0)').waitFor({state:'detached'})
   await button('Verify deployed fixes').click()
   const handoff = await p.locator('.verifyFixes code').innerText()
   assert.match(handoff, /original Swarm receipts/)
@@ -351,14 +351,14 @@ try {
   await button('Send to Swarm').click()
   await button('All passes (243)').click()
   await button('Follow-up 1 (240)').click()
-  await button('Select first 100 eligible (240)').click()
-  await button('Preview selected (100)').waitFor()
-  assert.equal(await p.locator('.swarmRow').count(), 12)
+  await button('Select all eligible (240)').click()
+  await button('Preview selected (240)').waitFor()
+  assert.equal(await p.locator('.swarmRow').count(), 50)
   await p.getByLabel('Search Swarm findings').fill('Fixture issue 2 number 79')
   assert.equal(await p.locator('.swarmRow').count(), 1)
   assert.equal(tickets.size, before)
   console.log(
-    'Combined 243 findings from two passes, filtered locally and bounded selection to 100',
+    'Combined 243 findings from two passes, filtered locally and selected across pages',
   )
   console.log(
     'Swarm preview, routing, duplicate suppression, browser confirmations, ambiguous receipt recovery, CLI replay and deployment sync passed',

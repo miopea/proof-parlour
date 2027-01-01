@@ -572,6 +572,25 @@ function installed() {
     throw Error('Run this from an installed release.')
   return at
 }
+// Studio may only check the fixed stable feed. No caller-supplied URL or installer flags.
+export async function checkStableRelease() {
+  installed()
+  const current = release(root).version
+  let body
+  try {
+    body = await fetchBytes(new URL('release-manifest.json', RELEASES), 65536)
+  } catch (error) {
+    if (error.status === 404) return { current, latest: null, available: false }
+    throw error
+  }
+  const { version } = readManifest(
+    body,
+    await fetchBytes(new URL('release-manifest.json.sig', RELEASES), 1024),
+    readFileSync(join(root, 'release-key.txt'), 'utf8'),
+  )
+  if (version.includes('-')) throw Error('Expected a stable release')
+  return { current, latest: version, available: compareVersions(version, current) > 0 }
+}
 async function update(flags) {
   const at = installed(),
     now = release(root)

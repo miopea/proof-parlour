@@ -22,6 +22,8 @@ async function call() {
       'studio',
     )
   if (path === '/integrations') {
+    if (action === 'check-stable-release' && Object.keys(data).length === 1)
+      return (await import('../manage.mjs')).checkStableRelease()
     const { integrations, shown } = await import('./integration-status.mjs')
     const home = process.env.PROOF_DB
     if (data.storage !== undefined && !shown(home).includes(data.storage))
